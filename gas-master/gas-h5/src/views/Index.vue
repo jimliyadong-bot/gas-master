@@ -9,7 +9,7 @@
       <p class="hero-eyebrow">{{ auth.isStationAdmin ? 'STATION MANAGEMENT' : auth.isStaff ? 'STAFF WORKSPACE' : 'BETTER JOURNEY' }}</p>
       <h1>{{ auth.isStationAdmin ? '本站经营，心中有数' : auth.isStaff ? '每次服务，都有条不紊' : '为每一程，补足能量' }}</h1>
       <p class="hero-description">{{ auth.isStationAdmin ? '采购、补货与库存，清晰掌握。' : auth.isStaff ? '管理当班，核对订单，高效服务。' : '便捷加气，轻松查看每一笔订单。' }}</p>
-      <van-button v-if="!auth.loggedIn" block class="hero-action" @click="onAuth">微信授权登录 <AppIcon name="arrow" :size="18" /></van-button>
+      <van-button v-if="!auth.loggedIn" block class="hero-action" :disabled="!loginOptions || loginBusy" @click="onAuth">{{ loginOptions?.mockMode ? '继续上次测试登录' : '微信授权登录' }} <AppIcon name="arrow" :size="18" /></van-button>
       <template v-else-if="auth.me">
         <van-button v-if="!auth.phoneBound" block class="hero-action" @click="$router.push('/bind')">验证手机号</van-button>
         <van-button v-else-if="auth.isMember" block class="hero-action" @click="$router.push('/orders')">我的订单 / 下单</van-button>
@@ -18,6 +18,19 @@
       </template>
       <p v-else class="hero-description" role="status">正在读取身份信息…</p>
     </section>
+    <section v-if="loginOptions?.mockMode" class="mock-login-panel" aria-label="Mock测试登录">
+      <div class="mock-login-heading"><strong>测试用户登录</strong><span>仅 Mock 环境</span></div>
+      <p>三个用户相互独立，分别绑定手机号；加气员和站管仍由后台分配。</p>
+      <div class="mock-login-users">
+        <button v-for="user in loginOptions.users" :key="user.code" type="button"
+                :disabled="loginBusy" @click="onMockLogin(user.code)">{{ user.label }}</button>
+      </div>
+      <p class="mock-login-hint">{{ rememberedLabel ? `本浏览器上次选择：${rememberedLabel}。` : '' }}同时测试多人，请使用不同浏览器或独立浏览器配置文件。同一浏览器的标签页共享登录状态。</p>
+    </section>
+    <div v-else-if="loginOptionsError" class="mock-login-error" role="status">
+      登录方式加载失败，请确认后端已更新并启动。
+      <button type="button" :disabled="loginOptionsLoading" @click="loadLoginOptions">重试</button>
+    </div>
     <section v-if="auth.me" class="identity-card">
       <span class="identity-avatar"><AppIcon :name="auth.isMember ? 'user' : 'staff'" :size="22" /></span>
       <div class="identity-copy"><span>当前身份</span><strong>{{ roleText }}</strong></div>
@@ -43,12 +56,17 @@
 
 <script setup>
 import AppIcon from '../components/AppIcon.vue'
-import { onMounted, computed } from 'vue'
+import { onMounted, computed, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { goAuth } from '../api/request'
+import { goAuth, fetchLoginOptions } from '../api/request'
 
 const auth = useAuthStore()
 const roleText = computed(() => ROLE_TEXT[auth.me?.role] || auth.me?.role || '')
+const loginOptions = ref(null)
+const loginOptionsError = ref(false)
+const loginOptionsLoading = ref(false)
+const loginBusy = ref(false)
+const rememberedLabel = computed(() => loginOptions.value?.users.find(user => user.code === loginOptions.value.selectedUser)?.label)
 
 const ROLE_TEXT = {
   MEMBER: '消费者',
@@ -57,10 +75,30 @@ const ROLE_TEXT = {
 }
 
 function onAuth() {
+  if (!loginOptions.value || loginBusy.value) return
+  loginBusy.value = true
   goAuth('/index')
 }
 
+function onMockLogin(code) {
+  if (!loginOptions.value?.mockMode || loginBusy.value || !loginOptions.value.users.some(user => user.code === code)) return
+  // Keep all business drafts and idempotency records; only invalidate the old login.
+  auth.logout()
+  loginBusy.value = true
+  goAuth('/index', code)
+}
+
+async function loadLoginOptions() {
+  if (loginOptionsLoading.value) return
+  loginOptionsLoading.value = true
+  loginOptionsError.value = false
+  try { loginOptions.value = await fetchLoginOptions() }
+  catch { loginOptions.value = null; loginOptionsError.value = true }
+  finally { loginOptionsLoading.value = false }
+}
+
 onMounted(async () => {
+  loadLoginOptions()
   if (!auth.loggedIn) return
   try {
     await auth.loadMe()
@@ -71,6 +109,19 @@ onMounted(async () => {
 </script>
 
 <style scoped>
+.mock-login-panel { margin: 16px; padding: 16px; border: 1px solid #dce8f7; border-radius: 14px; background: #f5f9ff; }
+.mock-login-heading { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: #244973; }
+.mock-login-heading strong { font-size: 14px; }
+.mock-login-heading span { font-size: 10px; color: #58789c; }
+.mock-login-panel p { font-size: 12px; line-height: 1.8; color: #60748b; margin: 10px 0; }
+.mock-login-users { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mock-login-users button, .mock-login-error button { border: 1px solid #ccdcf0; border-radius: 8px; background: #fff; color: #245f9f; min-height: 42px; padding: 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.mock-login-users button:hover, .mock-login-error button:hover { background: #eaf3ff; }
+.mock-login-users button:disabled { opacity: .5; cursor: wait; }
+.mock-login-users button:focus-visible, .mock-login-error button:focus-visible { outline: 2px solid #3378d4; outline-offset: 2px; }
+.mock-login-panel .mock-login-hint { font-size: 11px; margin-bottom: 0; }
+.mock-login-error { margin: 16px; color: #925128; font-size: 12px; line-height: 1.8; }
+.mock-login-error button { margin-left: 8px; }
 .home-header { display: flex; align-items: center; justify-content: space-between; padding: 24px 20px 20px; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark { display: grid; place-items: center; width: 40px; height: 44px; background: var(--brand); color: white; border-radius: 13px; }

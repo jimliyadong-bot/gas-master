@@ -43,6 +43,7 @@ async function pageFor(profile) {
   const calls = []
   await page.route('**/api/h5/**', async route => {
     const path = new URL(route.request().url()).pathname; calls.push(path)
+    if (path === '/api/h5/wx/login-options') return route.fulfill({ json: { code: 0, data: { mockMode: false, users: [] } } })
     if (path === '/api/h5/c/me') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 0, data: profile }) })
     return route.fulfill({ status: 500, body: '{}' })
   })

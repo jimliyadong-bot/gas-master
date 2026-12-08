@@ -59,9 +59,22 @@ request.interceptors.response.use(
 )
 
 /** 跳微信授权（后端 mock 模式下直接回跳，无需真实公众号） */
-export function goAuth(redirect = '/index') {
-  const url = `/api/h5/wx/authorize?redirect=${encodeURIComponent(redirect)}`
+export function goAuth(redirect = '/index', mockUser) {
+  let url = `/api/h5/wx/authorize?redirect=${encodeURIComponent(redirect)}`
+  if (mockUser !== undefined) url += `&mockUser=${encodeURIComponent(mockUser)}`
   window.location.href = url
+}
+
+/** Anonymous mode discovery: do not attach an old login token or trigger 401 reauthorization. */
+export async function fetchLoginOptions() {
+  const { data } = await axios.get('/api/h5/wx/login-options', {
+    timeout: 10000,
+    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
+  })
+  if (data?.code !== 0 || typeof data.data?.mockMode !== 'boolean' || !Array.isArray(data.data.users)) {
+    throw new Error('登录方式暂不可用')
+  }
+  return data.data
 }
 
 /** 一次性 OAuth 登录码换 JWT（令牌不经过 URL） */

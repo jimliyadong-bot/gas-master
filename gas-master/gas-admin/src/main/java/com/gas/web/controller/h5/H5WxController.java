@@ -1,10 +1,13 @@
 package com.gas.web.controller.h5;
 
 import java.net.URI;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Cookie;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +19,7 @@ import com.gas.common.annotation.Anonymous;
 import com.gas.common.core.controller.BaseController;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.utils.StringUtils;
+import com.gas.common.exception.ServiceException;
 import com.gas.gas.h5.H5TokenService;
 import com.gas.gas.h5.H5User;
 import com.gas.gas.service.IGasConfigService;
@@ -34,6 +38,12 @@ public class H5WxController extends BaseController
 {
     private static final long STATE_TTL_MILLIS = 5 * 60_000L;
     private static final long LOGIN_CODE_TTL_MILLIS = 60_000L;
+    private static final String MOCK_USER_COOKIE = "gas_mock_user";
+    private static final List<Map<String, String>> MOCK_USERS = List.of(
+            Map.of("code", "test-user-1", "label", "测试用户 1"),
+            Map.of("code", "test-user-2", "label", "测试用户 2"),
+            Map.of("code", "test-user-3", "label", "测试用户 3"),
+            Map.of("code", "MOCK", "label", "原默认用户"));
 
     @Autowired
     private IWxApiService wxApiService;
@@ -50,15 +60,50 @@ public class H5WxController extends BaseController
     private final Map<String, ExpiringValue> oauthStates = new ConcurrentHashMap<>();
     private final Map<String, ExpiringValue> loginCodes = new ConcurrentHashMap<>();
 
-    @GetMapping("/authorize")
-    public String authorize(@RequestParam("redirect") String redirect, HttpServletRequest request)
+    /** Public capability only; never supplies a token, role, phone or work binding. */
+    @GetMapping("/login-options")
+    @ResponseBody
+    public AjaxResult loginOptions(HttpServletRequest request, HttpServletResponse response)
     {
+        response.setHeader("Cache-Control", "no-store");
+        if (!wxApiService.isMockMode())
+        {
+            return success(Map.of("mockMode", false, "users", List.of()));
+        }
+        String remembered = rememberedMockUser(request);
+        return success(Map.of("mockMode", true, "users", MOCK_USERS,
+                "selectedUser", remembered == null ? "MOCK" : remembered));
+    }
+
+    @GetMapping("/authorize")
+    public String authorize(@RequestParam("redirect") String redirect, HttpServletRequest request,
+            HttpServletResponse response)
+    {
+        response.setHeader("Cache-Control", "no-store");
+        String selected = request.getParameter("mockUser");
+        boolean mockMode = wxApiService.isMockMode();
+        if (selected != null && (!mockMode || !knownMockUser(selected)))
+        {
+            throw new ServiceException("测试用户入口不可用，请使用正常授权登录");
+        }
+        if (mockMode && selected == null) selected = rememberedMockUser(request);
         removeExpired();
         String state = randomCode();
-        oauthStates.put(state, new ExpiringValue(sanitizeRedirect(redirect), STATE_TTL_MILLIS));
-        if (wxApiService.isMockMode())
+        oauthStates.put(state, new ExpiringValue(sanitizeRedirect(redirect), STATE_TTL_MILLIS,
+                mockMode ? selected : null));
+        if (mockMode)
         {
-            return "redirect:/api/h5/wx/callback?code=MOCK&state=" + state;
+            if (selected != null)
+            {
+                Cookie cookie = new Cookie(MOCK_USER_COOKIE, selected);
+                cookie.setHttpOnly(true);
+                cookie.setSecure(request.isSecure());
+                cookie.setPath(request.getContextPath() + "/api/h5/wx");
+                cookie.setMaxAge(365 * 24 * 60 * 60);
+                cookie.setAttribute("SameSite", "Lax");
+                response.addCookie(cookie);
+            }
+            return "redirect:/api/h5/wx/callback?code=" + (selected == null ? "MOCK" : selected) + "&state=" + state;
         }
         String callbackUrl = request.getScheme() + "://" + request.getServerName()
                 + (request.getServerPort() == 80 || request.getServerPort() == 443 ? "" : ":" + request.getServerPort())
@@ -69,11 +114,13 @@ public class H5WxController extends BaseController
     @GetMapping("/callback")
     public String callback(@RequestParam("code") String code, @RequestParam(value = "state", required = false) String state)
     {
-        String redirect = consume(oauthStates, state);
-        if (redirect == null)
+        ExpiringValue authorization = consumeValue(oauthStates, state);
+        if (authorization == null || (authorization.mockCode != null
+                && (!wxApiService.isMockMode() || !authorization.mockCode.equals(code))))
         {
             return "redirect:/index?oauth_error=invalid_state";
         }
+        String redirect = authorization.value;
         H5User user = authService.loginByCode(code);
         String loginCode = randomCode();
         loginCodes.put(loginCode, new ExpiringValue(tokenService.issue(user), LOGIN_CODE_TTL_MILLIS));
@@ -105,12 +152,38 @@ public class H5WxController extends BaseController
 
     private String consume(Map<String, ExpiringValue> store, String code)
     {
+        ExpiringValue value = consumeValue(store, code);
+        return value == null ? null : value.value;
+    }
+
+    private ExpiringValue consumeValue(Map<String, ExpiringValue> store, String code)
+    {
         if (StringUtils.isEmpty(code))
         {
             return null;
         }
         ExpiringValue value = store.remove(code);
-        return value == null || value.expireAt < System.currentTimeMillis() ? null : value.value;
+        return value == null || value.expireAt < System.currentTimeMillis() ? null : value;
+    }
+
+    private boolean knownMockUser(String code)
+    {
+        return MOCK_USERS.stream().anyMatch(user -> user.get("code").equals(code));
+    }
+
+    private String rememberedMockUser(HttpServletRequest request)
+    {
+        if (request.getCookies() != null)
+        {
+            for (Cookie cookie : request.getCookies())
+            {
+                if (MOCK_USER_COOKIE.equals(cookie.getName()) && knownMockUser(cookie.getValue()))
+                {
+                    return cookie.getValue();
+                }
+            }
+        }
+        return null;
     }
 
     private void removeExpired()
@@ -182,11 +255,18 @@ public class H5WxController extends BaseController
     {
         private final String value;
         private final long expireAt;
+        private final String mockCode;
 
         private ExpiringValue(String value, long ttlMillis)
         {
+            this(value, ttlMillis, null);
+        }
+
+        private ExpiringValue(String value, long ttlMillis, String mockCode)
+        {
             this.value = value;
             this.expireAt = System.currentTimeMillis() + ttlMillis;
+            this.mockCode = mockCode;
         }
     }
 }
