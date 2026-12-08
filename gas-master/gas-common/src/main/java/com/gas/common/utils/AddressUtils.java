@@ -3,7 +3,7 @@ package com.gas.common.utils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.alibaba.fastjson2.JSONObject;
-import com.gas.common.config.RuoYiConfig;
+import com.gas.common.config.GasConfig;
 import com.gas.common.constant.Constants;
 import com.gas.common.utils.http.HttpUtils;
 
@@ -29,7 +29,7 @@ public class AddressUtils
         {
             return "内网IP";
         }
-        if (RuoYiConfig.isAddressEnabled())
+        if (GasConfig.isAddressEnabled())
         {
             try
             {

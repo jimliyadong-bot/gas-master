@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnabledIfEnvironmentVariable(named="GAS_ALLOW_H5_IDENTITY_U4",matches="true")
 @org.springframework.context.annotation.Import(H5IdentityU4Configuration.class)
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
-@SpringBootTest(classes=com.gas.RuoYiApplication.class,webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
+@SpringBootTest(classes=com.gas.GasApplication.class,webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "gas.h5.identity-v1.enabled=true","gas.sms.mode=MOCK","server.address=127.0.0.1","spring.quartz.auto-startup=false","spring.quartz.job-store-type=memory",
     "spring.datasource.druid.master.url=jdbc:mysql://127.0.0.1:3306/ry?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai",
     "spring.datasource.druid.slave.enabled=false","gas.h5.mock-mode=true","ruoyi.addressEnabled=false",

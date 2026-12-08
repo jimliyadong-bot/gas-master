@@ -74,7 +74,7 @@ import com.gas.common.annotation.Excel;
 import com.gas.common.annotation.Excel.ColumnType;
 import com.gas.common.annotation.Excel.Type;
 import com.gas.common.annotation.Excels;
-import com.gas.common.config.RuoYiConfig;
+import com.gas.common.config.GasConfig;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.core.text.Convert;
 import com.gas.common.exception.UtilException;
@@ -1621,7 +1621,7 @@ public class ExcelUtil<T>
      */
     public String getAbsoluteFile(String filename)
     {
-        String downloadPath = RuoYiConfig.getDownloadPath() + filename;
+        String downloadPath = GasConfig.getDownloadPath() + filename;
         File desc = new File(downloadPath);
         if (!desc.getParentFile().exists())
         {

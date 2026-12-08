@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
 import com.gas.common.annotation.Log;
-import com.gas.common.config.RuoYiConfig;
+import com.gas.common.config.GasConfig;
 import com.gas.common.core.controller.BaseController;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.core.domain.entity.SysUser;
@@ -161,13 +161,13 @@ public class SysProfileController extends BaseController
             if (!file.isEmpty())
             {
                 SysUser currentUser = getSysUser();
-                String avatar = FileUploadUtils.upload(RuoYiConfig.getAvatarPath(), file, MimeTypeUtils.IMAGE_EXTENSION, true);
+                String avatar = FileUploadUtils.upload(GasConfig.getAvatarPath(), file, MimeTypeUtils.IMAGE_EXTENSION, true);
                 if (userService.updateUserAvatar(currentUser.getUserId(), avatar))
                 {
                     String oldAvatar = currentUser.getAvatar();
                     if (StringUtils.isNotEmpty(oldAvatar))
                     {
-                        FileUtils.deleteFile(RuoYiConfig.getProfile() + FileUtils.stripPrefix(oldAvatar));
+                        FileUtils.deleteFile(GasConfig.getProfile() + FileUtils.stripPrefix(oldAvatar));
                     }
                     currentUser.setAvatar(avatar);
                     setSysUser(currentUser);

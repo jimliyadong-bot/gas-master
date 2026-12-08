@@ -5,16 +5,24 @@ import static org.mockito.Mockito.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Properties;
+import java.util.Map;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
-import com.gas.RuoYiApplication;
+import com.gas.GasApplication;
+import com.gas.GasServletInitializer;
+import com.gas.common.config.GasConfig;
 import com.gas.framework.config.ApplicationConfig;
 import com.gas.framework.config.MyBatisConfig;
 
@@ -27,12 +35,38 @@ class GasPackageNamespaceTest {
     }
 
     @Test void bootstrapAndMapperScanShareTheNewPackageRoot() {
-        assertEquals("com.gas", RuoYiApplication.class.getPackageName());
+        assertEquals("com.gas", GasApplication.class.getPackageName());
         assertArrayEquals(new String[] { "com.gas.**.mapper" },
                 ApplicationConfig.class.getAnnotation(MapperScan.class).value());
         var config = yaml("application.yml");
         assertEquals("com.gas.**.domain", config.getProperty("mybatis.typeAliasesPackage"));
         assertEquals("com.gas.web.controller.tool", config.getProperty("springdoc.group-configs[0].packages-to-scan"));
+    }
+
+    @Test void servletDeploymentUsesTheRenamedApplication() {
+        var builder = new SpringApplicationBuilder();
+        var configured = ReflectionTestUtils.invokeMethod(new GasServletInitializer(), "configure", builder);
+        assertSame(builder, configured);
+        assertTrue(builder.build().getAllSources().contains(GasApplication.class));
+    }
+
+    @Test void renamedConfigurationStillBindsExistingExternalSettings() {
+        var config = new GasConfig();
+        String previousProfile = GasConfig.getProfile();
+        String previousName = GasConfig.getName();
+        try {
+            var properties = new MapConfigurationPropertySource(Map.of(
+                    "ruoyi.profile", "owned-config-probe",
+                    "ruoyi.name", "Gas configuration probe"));
+            String prefix = GasConfig.class.getAnnotation(ConfigurationProperties.class).prefix();
+            assertTrue(new Binder(properties).bind(prefix, Bindable.ofInstance(config)).isBound());
+            assertEquals("owned-config-probe", GasConfig.getProfile());
+            assertEquals("owned-config-probe/upload", GasConfig.getUploadPath());
+            assertEquals("Gas configuration probe", GasConfig.getName());
+        } finally {
+            config.setProfile(previousProfile);
+            config.setName(previousName);
+        }
     }
 
     @Test void allMapperXmlNamespacesAndCrossReferencesResolveWithoutDatabase() throws Exception {
