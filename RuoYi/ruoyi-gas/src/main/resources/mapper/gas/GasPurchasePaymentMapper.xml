@@ -6,6 +6,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<resultMap type="GasPurchasePayment" id="GasPurchasePaymentResult">
 		<id     property="paymentId"   column="payment_id"   />
+        <result property="gasType" column="gas_type"/>
+        <result property="stationId" column="station_id"/>
+        <result property="buyerId" column="buyer_id"/>
 		<result property="batchId"     column="batch_id"     />
 		<result property="amount"      column="amount"       />
 		<result property="paidAt"      column="paid_at"      />
@@ -22,7 +25,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<sql id="selectPaymentVo">
         select p.payment_id, p.batch_id, p.amount, p.paid_at, p.pay_method, p.voucher_url,
                p.create_by, p.create_time, p.remark,
-               b.batch_no, s.station_name, bu.buyer_name
+               b.batch_no, b.station_id, b.buyer_id, b.gas_type, s.station_name, bu.buyer_name
         from gas_purchase_payment p
         left join gas_purchase_batch b on p.batch_id = b.batch_id
         left join gas_station s on b.station_id = s.station_id
@@ -32,6 +35,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<select id="selectPaymentList" parameterType="GasPurchasePayment" resultMap="GasPurchasePaymentResult">
 		<include refid="selectPaymentVo"/>
 		<where>
+            <if test="params.m5StationScope != null">AND b.station_id = #{params.m5StationScope}</if>
+            <if test="stationId != null and stationId != 0">AND b.station_id = #{stationId}</if>
+            <if test="buyerId != null and buyerId != 0">AND b.buyer_id = #{buyerId}</if>
+            <if test="gasType != null and gasType != ''">AND b.gas_type = #{gasType}</if>
 			<if test="batchId != null and batchId != 0">
 				AND p.batch_id = #{batchId}
 			</if>
@@ -45,7 +52,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND p.paid_at &gt;= #{params.beginDate}
 			</if>
 			<if test="params.endDate != null and params.endDate != ''">
-				AND p.paid_at &lt;= #{params.endDate}
+				AND p.paid_at &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)
 			</if>
 		</where>
 		order by p.paid_at desc, p.payment_id desc

@@ -49,7 +49,7 @@ public class GasRemind extends BaseEntity
     private Date planSendAt;
 
     /** 状态（PENDING/SENT/FAILED） */
-    @Excel(name = "状态", readConverterExp = "PENDING=待发送,SENT=已发送,FAILED=发送失败")
+    @Excel(name = "状态", readConverterExp = "PENDING=待发送,SENT=发送处理完成（非送达证明）,FAILED=发送失败")
     private String status;
 
     /** 发送时间 */

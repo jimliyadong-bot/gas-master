@@ -39,6 +39,20 @@ public interface GasOrderMapper
     public int markPaid(@Param("orderId") Long orderId, @Param("merchantId") Long merchantId,
             @Param("payChannel") String payChannel);
 
+    /** M4 internal transitions; caller holds order lock and commits refund/log/M3/resource effects together. */
+    @org.apache.ibatis.annotations.Update("update gas_order set status='REFUNDING',update_time=sysdate() where order_id=#{orderId} and status='PAID' and refunded_amount=0")
+    int beginRefund(Long orderId);
+
+    /** Conflict quarantine only: do not let inconsistent refunded_amount prevent freezing a PAID order. */
+    @org.apache.ibatis.annotations.Update("update gas_order set status='REFUNDING',update_time=sysdate() where order_id=#{orderId} and status='PAID'")
+    int holdPaidForRefundConflict(Long orderId);
+
+    @org.apache.ibatis.annotations.Update("update gas_order set status='REFUNDED',refunded_amount=#{amount},update_time=sysdate() where order_id=#{orderId} and status='REFUNDING' and refunded_amount=0 and pay_amount=#{amount}")
+    int finishRefund(@Param("orderId") Long orderId,@Param("amount") java.math.BigDecimal amount);
+
+    @org.apache.ibatis.annotations.Update("update gas_order set status='PAID',update_time=sysdate() where order_id=#{orderId} and status='REFUNDING' and refunded_amount=0")
+    int restoreAfterRefundFailure(Long orderId);
+
     /** 阶段6：司机确认、拒绝、超时、核销条件更新 */
     public int confirmProxyOrder(@Param("orderId") Long orderId, @Param("expireAt") java.util.Date expireAt);
 
@@ -67,4 +81,6 @@ public interface GasOrderMapper
 
     /** 阶段6核销用：查汇总（预留） */
     public List<Map<String, Object>> selectShiftSummary(@Param("shiftId") Long shiftId);
+    int completeH5Order(@Param("orderId") Long orderId,@Param("actualVolume") java.math.BigDecimal actualVolume,
+        @Param("shiftId") Long shiftId,@Param("memberId") Long memberId,@Param("staffName") String staffName);
 }

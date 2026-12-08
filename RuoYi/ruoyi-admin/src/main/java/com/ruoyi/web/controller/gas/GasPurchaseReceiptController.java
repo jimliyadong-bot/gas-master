@@ -1,6 +1,9 @@
 package com.ruoyi.web.controller.gas;
 
 import java.util.List;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
@@ -44,11 +47,14 @@ public class GasPurchaseReceiptController extends BaseController
 
     @Autowired
     private GasStationAccess stationAccess;
+    @Autowired
+    private GasManagementSupport records;
 
     @RequiresPermissions("gas:receipt:list")
     @GetMapping()
     public String receipt()
     {
+        stationAccess.scopedStationId("gas:receipt:list");
         return prefix + "/receipt";
     }
 
@@ -57,12 +63,8 @@ public class GasPurchaseReceiptController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasPurchaseReceipt receipt)
     {
-        Long scoped = stationAccess.scopedStationId();
-        if (scoped != null)
-        {
-            receipt.setStationId(scoped);
-        }
-        startPage();
+        stationAccess.scope(receipt, "gas:receipt:list");
+        GasManagementSupport.page();
         List<GasPurchaseReceipt> list = receiptService.selectReceiptList(receipt);
         return getDataTable(list);
     }
@@ -71,16 +73,10 @@ public class GasPurchaseReceiptController extends BaseController
     @RequiresPermissions("gas:receipt:export")
     @PostMapping("/export")
     @ResponseBody
-    public AjaxResult export(GasPurchaseReceipt receipt)
+    public void export(GasPurchaseReceipt receipt, HttpServletResponse response)
     {
-        Long scoped = stationAccess.scopedStationId();
-        if (scoped != null)
-        {
-            receipt.setStationId(scoped);
-        }
-        List<GasPurchaseReceipt> list = receiptService.selectReceiptList(receipt);
-        ExcelUtil<GasPurchaseReceipt> util = new ExcelUtil<GasPurchaseReceipt>(GasPurchaseReceipt.class);
-        return util.exportExcel(list, "到货入库数据");
+        stationAccess.scope(receipt, "gas:receipt:list", "gas:receipt:export");
+        GasManagementSupport.export(response, GasPurchaseReceipt.class, () -> receiptService.selectReceiptList(receipt), "到货入库数据");
     }
 
     @RequiresPermissions("gas:receipt:add")
@@ -88,11 +84,7 @@ public class GasPurchaseReceiptController extends BaseController
     public String add(ModelMap mmap)
     {
         GasPurchaseBatch query = new GasPurchaseBatch();
-        Long scoped = stationAccess.scopedStationId();
-        if (scoped != null)
-        {
-            query.setStationId(scoped);
-        }
+        stationAccess.scope(query, "gas:receipt:list", "gas:receipt:add");
         mmap.put("batches", batchService.selectBatchList(query));
         return prefix + "/add";
     }
@@ -104,14 +96,10 @@ public class GasPurchaseReceiptController extends BaseController
     @RequiresPermissions("gas:receipt:add")
     @PostMapping("/add")
     @ResponseBody
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AjaxResult addSave(@Validated GasPurchaseReceipt receipt)
     {
-        GasPurchaseBatch batch = batchService.selectBatchById(receipt.getBatchId());
-        if (batch == null)
-        {
-            return error("采购批次不存在");
-        }
-        stationAccess.requireStation(batch.getStationId());
+        records.batch(receipt.getBatchId(), true, "gas:receipt:list", "gas:receipt:add");
         receipt.setCreateBy(getLoginName());
         inventoryService.receive(receipt);
         return success(String.format("入库成功：站点库存池累计入库已增加 %s", receipt.getQty()));

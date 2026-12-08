@@ -41,6 +41,13 @@
             <version>3.5.3</version>
         </dependency>
 
+        <!-- M6：阿里云短信官方 SDK；真实发送只允许显式启用，单次请求不自动重试。 -->
+        <dependency>
+            <groupId>com.aliyun</groupId>
+            <artifactId>dysmsapi20170525</artifactId>
+            <version>4.5.0</version>
+        </dependency>
+
         <!-- H5 端 JWT（/api/h5/** 认证，与后台 Shiro 会话分离） -->
         <dependency>
             <groupId>com.auth0</groupId>

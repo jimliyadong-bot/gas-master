@@ -10,8 +10,11 @@ public class GasShift extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
 
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private Long shiftId;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private Long stationId;
+    @com.fasterxml.jackson.databind.annotation.JsonSerialize(using = com.fasterxml.jackson.databind.ser.std.ToStringSerializer.class)
     private Long userId;
     private String staffName;
 
@@ -70,4 +73,15 @@ public class GasShift extends BaseEntity
     public void setStationName(String stationName) { this.stationName = stationName; }
     public String getShiftStatus() { return shiftStatus; }
     public void setShiftStatus(String shiftStatus) { this.shiftStatus = shiftStatus; }
+
+    // H5 V1 actor namespace; legacy staff IDs are never reused.
+    private Long h5MemberId;
+    public Long getH5MemberId() { return h5MemberId; }
+    public void setH5MemberId(Long value) { h5MemberId=value; }
+    private Long h5BindingId;
+    public Long getH5BindingId() { return h5BindingId; }
+    public void setH5BindingId(Long value) { h5BindingId=value; }
+    private Long h5AuthVersion;
+    public Long getH5AuthVersion() { return h5AuthVersion; }
+    public void setH5AuthVersion(Long value) { h5AuthVersion=value; }
 }

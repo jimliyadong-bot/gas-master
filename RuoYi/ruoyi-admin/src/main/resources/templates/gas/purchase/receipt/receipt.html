@@ -10,6 +10,9 @@
 				<form id="receipt-form">
 					<div class="select-list">
 						<ul>
+                            <li>到货日期：<input type="date" name="params[beginDate]"> 至 <input type="date" name="params[endDate]"> <button type="button" data-gas-today>今日（北京时间）</button></li>
+                            <li>采购商ID：<input name="buyerId" type="number" min="1"></li>
+                            <li>站点ID：<input name="stationId" type="number" min="1" placeholder="仅授权范围内"></li>
 							<li>批次号：<input type="text" name="batchNo"></li>
 							<li>气种：<select name="gasType" th:with="type=${@dict.getType('gas_type')}">
 									<option value="">所有</option>
@@ -24,9 +27,10 @@
 				</form>
 			</div>
 
-			<div class="btn-group-sm" id="toolbar" role="group">
-				<a class="btn btn-success" onclick="$.operate.add()" shiro:hasPermission="gas:receipt:add"><i class="fa fa-plus"></i> 到货登记</a>
-				<a class="btn btn-warning" onclick="$.table.exportExcel()" shiro:hasPermission="gas:receipt:export"><i class="fa fa-download"></i> 导出</a>
+			<div class="col-sm-12"><p class="alert alert-info">到货量为原入库事实；已分摊量加待分摊量才是完整实际消耗。正调整/补货可补分摊，不再扣一次库存，不恢复采购到货额度。CNG m³、LNG kg分开核算。</p></div>
+            <div class="btn-group-sm" id="toolbar" role="group">
+				<a class="btn btn-success" onclick="$.operate.add()" th:if="${@gasStationAccess.allowed('gas:receipt:list','gas:receipt:add')}"><i class="fa fa-plus"></i> 到货登记</a>
+				<button type="button" class="btn btn-warning" data-gas-export="gas/purchase/receipt/export" data-export-form="receipt-form" data-export-name="到货记录" th:if="${@gasStationAccess.allowed('gas:receipt:list','gas:receipt:export')}"><i class="fa fa-download"></i> 导出</button>
 			</div>
 
 			<div class="col-sm-12 select-table table-striped">
@@ -35,6 +39,7 @@
 		</div>
 	</div>
 	<th:block th:include="include :: footer" />
+    <script th:src="@{/gas/management.js}"></script>
 	<script th:inline="javascript">
 		var gasDatas = [[${@dict.getType('gas_type')}]];
 		var prefix = ctx + "gas/purchase/receipt";
@@ -53,7 +58,7 @@
 				{ field: 'buyerName', title: '采购商' },
 				{ field: 'gasType', title: '气种', align: 'center', formatter: function(v) { return $.table.selectDictLabel(gasDatas, v); } },
 				{ field: 'qty', title: '入库数量', align: 'right' },
-				{ field: 'consumed', title: '已实扣', align: 'right' },
+				{ field: 'consumed', title: '本到货已分摊', align: 'right' },
 				{ field: 'adjusted', title: '累计调整', align: 'right' },
 				{ field: 'remain', title: '剩余量', align: 'right' },
 				{ field: 'receivedAt', title: '到货时间' },

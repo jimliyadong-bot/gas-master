@@ -35,6 +35,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<select id="selectRemindList" parameterType="GasRemind" resultMap="GasRemindResult">
 		<include refid="selectRemindVo"/>
 		<where>
+            <if test="params.m5StationScope != null">AND m.station_id = #{params.m5StationScope}</if>
+            <if test="params.beginDate != null and params.beginDate != ''">AND m.create_time &gt;= #{params.beginDate}</if>
+            <if test="params.endDate != null and params.endDate != ''">AND m.create_time &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)</if>
 			<if test="remindType != null and remindType != ''">
 				AND m.remind_type = #{remindType}
 			</if>

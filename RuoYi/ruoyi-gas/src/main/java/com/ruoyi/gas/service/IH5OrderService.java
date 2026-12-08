@@ -67,6 +67,10 @@ public interface IH5OrderService
     /** 订单核销码（PAID 订单，30 秒刷新窗口复用，60 秒有效） */
     GasDynamicToken redeemToken(H5User user, String orderNo);
 
+    GasDynamicToken redeemToken(H5User user, String orderNo, boolean refresh);
+
     /** 会员码（核销入口反查会员，同刷新规则） */
     GasDynamicToken memberToken(H5User user);
+
+    GasDynamicToken memberToken(H5User user, boolean refresh);
 }

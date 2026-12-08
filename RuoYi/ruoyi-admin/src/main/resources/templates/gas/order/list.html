@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org" xmlns:shiro="http://www.pollix.at/thymeleaf/shiro">
+<head th:replace="~{include :: header('销售订单查询')}"></head>
+<body class="gray-bg">
+<div class="container-div"><div class="row">
+  <div class="col-sm-12 search-collapse"><form id="order-search"><div class="select-list"><ul>
+    <li>订单号：<input name="orderNo" maxlength="64" placeholder="完整订单号"/></li>
+    <li>采购商ID：<input name="buyerId" inputmode="numeric" placeholder="可选，按授权范围筛选"/></li>
+    <li>站点ID：<input name="stationId" inputmode="numeric" placeholder="可选，不扩大本站权限"/></li>
+    <li>手机号：<input name="memberPhone" maxlength="11" placeholder="完整手机号精确查询"/></li>
+    <li>订单状态：<select name="status"><option value="">全部</option><option value="WAIT_CONFIRM">待司机确认</option><option value="WAIT_PAY">待付款</option><option value="PAID">已付款待核销</option><option value="COMPLETED">已核销完成</option><option value="REFUNDING">退款处理中</option><option value="REFUNDED">已退款</option><option value="CLOSED">已关闭</option></select></li>
+    <li>气种：<select name="gasType"><option value="">全部</option><option>CNG</option><option>LNG</option></select></li>
+    <li>待分摊：<select name="pendingOnly"><option value="">全部</option><option value="true">仅待分摊</option></select></li>
+    <li>日期口径：<select name="timeBasis"><option value="CREATE">创建日</option><option value="PAID">支付日</option><option value="COMPLETED">完成日</option></select></li>
+    <li><input type="date" name="beginDate"/> 至 <input type="date" name="endDate"/></li>
+    <li><button type="button" id="search-orders" class="btn btn-primary btn-sm">查询</button> <button type="reset" class="btn btn-default btn-sm">重置条件</button></li>
+  </ul></div></form></div>
+  <div class="col-sm-12"><p class="alert alert-info">原价、优惠、应付/原实付与累计已退分别展示；待付款金额不是收款，付款/退款记录不等于渠道结算到账。预计量仅供参考，实际按加气员确认量记账；CNG与LNG单位不同，不合计气量。</p></div>
+  <div id="toolbar" class="btn-group-sm"><button type="button" id="export-orders" shiro:hasPermission="gas:order:export" class="btn btn-warning">导出当前条件（最多5000条）</button></div>
+  <div class="col-sm-12"><p id="export-message" role="status"></p></div>
+  <div class="col-sm-12 select-table table-striped"><table id="bootstrap-table" style="white-space:nowrap;font-variant-numeric:tabular-nums"></table></div>
+</div></div>
+<th:block th:include="~{include :: footer}"/>
+<script th:inline="javascript">
+var prefix=ctx+'gas/order';
+var queryAllowed=[[${@permission.hasPermi('gas:order:query')}]];
+function qty(value){return value==null?'—':Number(value).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function money(value){return value==null?'—':'¥'+qty(value);}
+$(function(){
+  $.table.init({url:prefix+'/list',modalName:'销售订单',escape:true,sortName:'',pageSize:20,pageList:[10,20,50,100],columns:[
+    {field:'orderNo',title:'订单号',formatter:function(v){var text=$.common.escapeHtml(v||'');return queryAllowed==='hidden'?text:'<a href="'+prefix+'/detail/'+encodeURIComponent(v)+'" target="_blank" rel="noopener">'+text+'</a>'; }},
+    {field:'buyerName',title:'采购商'},{field:'stationName',title:'站点'},{field:'status',title:'状态',formatter:function(v){return ({WAIT_CONFIRM:'待司机确认',WAIT_PAY:'待付款',PAID:'已付款待核销',COMPLETED:'已核销完成',CLOSED:'已关闭',REFUNDING:'退款处理中',REFUNDED:'已退款'})[v]||'未知';}},
+    {field:'memberPhone',title:'手机号(脱敏)'},{field:'gunNo',title:'枪号'},{field:'gasType',title:'气种'},{field:'unit',title:'单位'},
+    {field:'orderAmount',title:'原价',align:'right',formatter:money},{field:'discountAmount',title:'优惠',align:'right',formatter:money},{field:'payAmount',title:'应付/原实付',align:'right',formatter:money},{field:'refundedAmount',title:'累计已退',align:'right',formatter:money},
+    {field:'estVolume',title:'预计量(仅供参考)',align:'right',formatter:qty},{field:'actualVolume',title:'确认实际量',align:'right',formatter:qty},{field:'reservedQty',title:'当前预占',align:'right',formatter:qty},
+    {field:'consumedQty',title:'消耗记账量',align:'right',formatter:qty},{field:'pendingQty',title:'待分摊',align:'right',formatter:qty},
+    {field:'createTime',title:'创建时间'},{field:'paidAt',title:'支付时间'},{field:'completedAt',title:'完成时间'}
+  ]});
+  $('#search-orders').on('click',function(){$.table.search();});
+  $('#order-search').on('submit',function(event){event.preventDefault();$.table.search();});
+});
+</script>
+<script type="module" th:src="@{/gas/order-export.js}"></script>
+</body></html>

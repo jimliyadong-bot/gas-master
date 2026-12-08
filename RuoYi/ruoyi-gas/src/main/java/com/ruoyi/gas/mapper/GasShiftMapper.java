@@ -16,6 +16,8 @@ public interface GasShiftMapper
 
     GasShift selectActiveByUser(Long userId);
 
+    GasShift selectActiveByH5Member(Long memberId);
+
     List<GasShift> selectShiftList(GasShift query);
 
     GasShift selectShiftSummary(Long shiftId);

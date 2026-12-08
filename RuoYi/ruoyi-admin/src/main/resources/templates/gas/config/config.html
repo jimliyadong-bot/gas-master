@@ -55,17 +55,10 @@
 				updateUrl: prefix + "/edit/{id}",
 				removeUrl: prefix + "/remove",
 				modalName: "业务参数",
-				id: "configKey",
-				onClickRow: function(row) {
-					var tableId = $.common.isEmpty($.table._option.id) ? "bootstrap-table" : $.table._option.id;
-					$("#" + tableId).bootstrapTable("uncheckAll");
-					$("#" + tableId).bootstrapTable("checkBy", { field: $.table._option.id, values: [row[$.table._option.id]] });
-				},
+				uniqueId: "configKey",
+				clickToSelect: true,
 				columns: [{
-					checkbox: true,
-					formatter: function(value, row, index) {
-						return '<input type="checkbox" name="btTableSelect" data-index="' + index + '" value="' + $.common.escapeHtml(row.configKey) + '">';
-					}
+					checkbox: true
 				},
 				{
 					field: 'configKey',

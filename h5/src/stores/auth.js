@@ -25,6 +25,8 @@ export const useAuthStore = defineStore('auth', {
       localStorage.setItem('h5_token', token)
     },
     async loadMe() {
+      const storedToken = localStorage.getItem('h5_token') || ''
+      if (storedToken !== this.token) { this.token = storedToken; this.me = null }
       const sequence = ++meRequestSequence
       const requestedToken = this.token
       const res = await fetchMe()

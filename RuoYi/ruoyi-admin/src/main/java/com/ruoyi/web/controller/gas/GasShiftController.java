@@ -30,11 +30,14 @@ public class GasShiftController extends BaseController
     private IGasShiftService shiftService;
     @Autowired
     private GasStationAccess stationAccess;
+    @Autowired
+    private GasManagementSupport records;
 
     @RequiresPermissions("gas:shift:list")
     @GetMapping
     public String shift()
     {
+        stationAccess.scopedStationId("gas:shift:list");
         return PREFIX + "/shift";
     }
 
@@ -43,13 +46,10 @@ public class GasShiftController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasShift query)
     {
-        Long scoped = stationAccess.scopedStationId();
-        if (scoped != null)
-        {
-            query.setStationId(scoped);
-        }
-        startPage();
+        stationAccess.scope(query, "gas:shift:list");
+        GasManagementSupport.page();
         List<GasShift> list = shiftService.selectShiftList(query);
+        records.actions(list, GasShift::getStationId, "gas:shift:list", "gas:shift:force");
         return getDataTable(list);
     }
 
@@ -57,12 +57,13 @@ public class GasShiftController extends BaseController
     @GetMapping("/force/{shiftId}")
     public String force(@PathVariable Long shiftId, ModelMap mmap)
     {
+        Long scope = stationAccess.scopedStationId("gas:shift:list", "gas:shift:force");
         GasShift shift = shiftService.selectShiftById(shiftId);
         if (shift == null || !shift.isActive())
         {
             throw new ServiceException("班次不存在或已交班");
         }
-        stationAccess.requireStation(shift.getStationId());
+        GasStationAccess.check(scope, shift.getStationId());
         mmap.put("shift", shift);
         return PREFIX + "/force";
     }
@@ -73,6 +74,6 @@ public class GasShiftController extends BaseController
     @ResponseBody
     public AjaxResult forceSave(Long shiftId, String endReason)
     {
-        return success(shiftService.forceEndShift(shiftId, getLoginName(), endReason, stationAccess.scopedStationId()));
+        return success(shiftService.forceEndShift(shiftId, getLoginName(), endReason, stationAccess.scopedStationId("gas:shift:list", "gas:shift:force")));
     }
 }

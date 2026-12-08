@@ -32,7 +32,7 @@ import com.ruoyi.gas.service.*;
  */
 @EnabledIfEnvironmentVariable(named = "GAS_ALLOW_DB_TESTS", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = { "spring.quartz.auto-startup=false" })
-class GasH5StationRefillTest
+class GasH5StationRefillTest extends M2LocalAccountingTestSupport
 {
     @Autowired private IH5StationService service;
     @Autowired private IGasPurchaseBatchService batchService;
@@ -41,6 +41,8 @@ class GasH5StationRefillTest
     @Autowired private GasStationMapper stationMapper;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TransactionTemplate tx;
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
+    private boolean workersStopped=true;
     private final List<Fixture> fixtures = new ArrayList<>();
 
     @Test void createsBatchWithoutStockOrShiftAndReplaysSameRequest()
@@ -157,7 +159,7 @@ class GasH5StationRefillTest
         Fixture f = fixture();
         GasPurchaseBatch batch = createBatch(f);
         service.receive(f.admin(), batch.getBatchId(), receipt("100", "full-receipt-0001"));
-        inventory.consume(8_000_000_000L + f.stationId, f.stationId, "CNG", new BigDecimal("60"), BigDecimal.ZERO, "m1-test");
+        consumeValidOrder(f); // persisted order/payment/task; no invented order ID
         assertThrows(ServiceException.class, () -> service.receive(f.admin(), batch.getBatchId(), receipt("1", "after-consume-0001")));
         GasPurchaseBatch edit = batchService.selectBatchById(batch.getBatchId());
         edit.setQty(new BigDecimal("99"));
@@ -284,6 +286,7 @@ class GasH5StationRefillTest
     private List<Future<Long>> concurrently(Callable<Long> first, Callable<Long> second) throws Exception
     {
         ExecutorService workers = Executors.newFixedThreadPool(2);
+        workersStopped=false;
         CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
         try
         {
@@ -299,7 +302,27 @@ class GasH5StationRefillTest
             assertTrue(workers.awaitTermination(30, TimeUnit.SECONDS), "并发操作超时");
             return results;
         }
-        finally { start.countDown(); workers.shutdownNow(); }
+        finally { start.countDown(); workers.shutdownNow(); workersStopped=workers.awaitTermination(30,TimeUnit.SECONDS); assertTrue(workersStopped,"workers must stop before fixture cleanup"); }
+    }
+
+    private void consumeValidOrder(Fixture f)
+    {
+        TransactionTemplate actual=new TransactionTemplate(transactionManager);
+        actual.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        actual.executeWithoutResult(status->{
+            jdbc.update("insert into gas_gun(station_id,gun_no,gas_type,status) values(?,1,'CNG','0')",f.stationId);f.gunId=jdbc.queryForObject("select last_insert_id()",Long.class);
+            jdbc.update("insert into gas_member(openid,status) values(?,'0')","m1-consume-"+f.stationId);f.memberId=jdbc.queryForObject("select last_insert_id()",Long.class);
+            jdbc.update("insert into gas_buyer_merchant(buyer_id,channel,merchant_no,status) values(?,'LAKALA',?,'0')",f.buyerId,"m1-consume-"+f.stationId);f.merchantId=jdbc.queryForObject("select last_insert_id()",Long.class);
+            jdbc.update("insert into gas_order(order_no,source,status,buyer_id,station_id,gun_id,gun_no,gas_type,member_id,unit_price,order_amount,pay_amount,est_volume,merchant_id,paid_at,create_time) values(?,'SELF','PAID',?,?,?,1,'CNG',?,3.5,210,210,60,?,sysdate(),sysdate())","m1-consume-"+f.stationId,f.buyerId,f.stationId,f.gunId,f.memberId,f.merchantId);
+            f.orderId=jdbc.queryForObject("select last_insert_id()",Long.class);
+            jdbc.update("insert into gas_pay_txn(order_id,merchant_id,out_trade_no,amount,status,paid_at,create_time) values(?,?,?,210,'SUCCESS',sysdate(),sysdate())",f.orderId,f.merchantId,"m1-consume-"+f.stationId);
+            Long payment=jdbc.queryForObject("select last_insert_id()",Long.class);
+            reservationRecovery.recordPaidIntent(f.orderId,payment);
+            inventory.consume(f.orderId,f.stationId,"CNG",new BigDecimal("60"),BigDecimal.ZERO,"m1-test");
+            jdbc.update("update gas_order set status='COMPLETED',actual_volume=60,redeem_staff_id=?,completed_at=sysdate() where order_id=?",f.staffId,f.orderId);
+        });
+        assertEquals(new BigDecimal("60.00"),jdbc.queryForObject("select actual_qty from gas_inventory_consumption where order_id=?",BigDecimal.class,f.orderId));
+        assertEquals(new BigDecimal("0.00"),jdbc.queryForObject("select pending_qty from gas_inventory_consumption where order_id=?",BigDecimal.class,f.orderId));
     }
 
     private GasPurchaseBatch createBatch(Fixture f) { return service.createBatch(f.admin(), batchInput("100", "create-batch-0001")); }
@@ -361,12 +384,21 @@ class GasH5StationRefillTest
     private static class Fixture
     {
         Long stationId, buyerId, deptId, adminId, staffId;
+        Long orderId,memberId,gunId,merchantId;
         String login, adminOpenid, staffOpenid;
         H5User admin() { return H5User.staff(adminOpenid, adminId, stationId, H5User.ROLE_STATION_ADMIN); }
     }
     @AfterEach void cleanup()
     {
+        assertTrue(workersStopped,"refuse cleanup while workers may still write");
         for (Fixture f : fixtures) tx.executeWithoutResult(status -> {
+            if(f.orderId!=null) {
+                for(String table:List.of("gas_inventory_allocation","gas_inventory_consumption","gas_inventory_reservation","gas_inventory_reserve_task","gas_order_log","gas_pay_txn"))jdbc.update("delete from "+table+" where order_id=?",f.orderId);
+                jdbc.update("delete from gas_order where order_id=?",f.orderId);
+            }
+            if(f.memberId!=null)jdbc.update("delete from gas_member where member_id=?",f.memberId);
+            if(f.gunId!=null)jdbc.update("delete from gas_gun where gun_id=?",f.gunId);
+            if(f.merchantId!=null)jdbc.update("delete from gas_buyer_merchant where merchant_id=?",f.merchantId);
             jdbc.update("delete from gas_station_write_request where station_id=?", f.stationId);
             jdbc.update("delete from gas_remind where station_id=?", f.stationId);
             jdbc.update("delete from gas_inventory_ledger where pool_id in (select pool_id from gas_inventory_pool where station_id=?)", f.stationId);

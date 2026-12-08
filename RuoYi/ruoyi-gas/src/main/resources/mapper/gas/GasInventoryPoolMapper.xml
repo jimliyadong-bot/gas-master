@@ -35,6 +35,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<select id="selectPoolList" parameterType="GasInventoryPool" resultMap="GasInventoryPoolResult">
 		<include refid="selectPoolVo"/>
 		<where>
+            <if test="params.m5StationScope != null">AND p.station_id = #{params.m5StationScope}</if>
 			<if test="stationId != null and stationId != 0">
 				AND p.station_id = #{stationId}
 			</if>

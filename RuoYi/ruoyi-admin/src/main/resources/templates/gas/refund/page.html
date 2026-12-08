@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{include :: header('核销前全额退款')}"></head>
+<body class="gray-bg">
+<main id="refund-page" class="container" th:attr="data-actor-id=${refundActorId},data-order-no=${refundOrderNo},data-base-path=${refundBasePath}">
+  <h2>核销前全额原路退款</h2>
+  <p class="text-muted">仅限尚未核销完成的订单。受理或超时不代表退款成功；处理中不得核销。成功后仅退回仍有效的优惠券。</p>
+  <form id="order-search" method="get" th:action="@{/gas/refund/page}" class="form-inline">
+    <label for="order-input">订单号</label>
+    <input id="order-input" name="orderNo" class="form-control" required maxlength="64" pattern="[A-Za-z0-9_-]{1,64}" th:value="${refundOrderNo}" autocomplete="off">
+    <button class="btn btn-primary" type="submit">查询订单</button>
+  </form>
+  <hr>
+  <p id="refund-message" role="status" aria-live="polite">正在加载；未加载完成时禁止提交。</p>
+  <section aria-label="退款状态" class="panel panel-default">
+    <div class="panel-body">
+      <p>当前订单：<strong id="current-order" th:text="${refundOrderNo}"></strong></p>
+      <p>原实付金额（提示）：<strong id="pay-amount">—</strong></p>
+      <p>退款状态：<strong id="refund-state">尚未确认</strong></p>
+      <p>本地原请求标识：<code id="request-key">—</code></p>
+      <button id="refresh-refund" type="button" class="btn btn-default" disabled>刷新状态</button>
+    </div>
+  </section>
+  <label for="refund-reason">单行退款原因（1—255字符）</label>
+  <textarea id="refund-reason" class="form-control" rows="3" maxlength="255" disabled></textarea>
+  <p class="text-muted">未知结果请保留原请求标识和原原因，不要清理浏览器记录。最终未退后，须明确确认才能创建新尝试。</p>
+  <button id="apply-refund" type="button" class="btn btn-danger" disabled>确认全额退款</button>
+  <button id="new-refund" type="button" class="btn btn-warning" disabled>最终未退，发起新尝试</button>
+  <dialog id="refund-confirm" aria-labelledby="confirm-title">
+    <h3 id="confirm-title">确认全额原路退款</h3>
+    <p id="confirm-copy" style="white-space:pre-wrap"></p>
+    <p>关闭页面不会撤销已受理的退款。金额及资格以服务器核验为准。</p>
+    <button id="confirm-no" type="button" class="btn btn-default">暂不提交</button>
+    <button id="confirm-yes" type="button" class="btn btn-danger">确认提交</button>
+  </dialog>
+</main>
+<th:block th:include="~{include :: footer}" />
+<script type="module" th:src="@{/gas/refund-page.js}"></script>
+</body>
+</html>

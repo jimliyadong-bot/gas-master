@@ -41,8 +41,9 @@ import com.ruoyi.gas.mapper.GasStationMapper;
 @EnabledIfEnvironmentVariable(named = "GAS_ALLOW_DB_TESTS", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1", "spring.quartz.auto-startup=false", "spring.quartz.job-store-type=memory",
-        "gas.h5.mock-mode=true", "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false" })
-class GasH5StationHttpTest
+        "gas.h5.mock-mode=true", "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false",
+        "shiro.user.captchaEnabled=false" })
+class GasH5StationHttpTest extends M2LocalAccountingTestSupport
 {
     @LocalServerPort private int port;
     @Autowired private JdbcTemplate jdbc;
@@ -51,6 +52,12 @@ class GasH5StationHttpTest
     @Autowired private GasBuyerMapper buyers;
     @Autowired private GasStationMapper stations;
     @Autowired private SysPasswordService passwords;
+    @Autowired private com.ruoyi.gas.service.IInventoryService inventory;
+    @Autowired private com.ruoyi.gas.service.IH5OrderService orders;
+    @Autowired private com.ruoyi.gas.service.IH5StaffService staff;
+    @Autowired private com.ruoyi.gas.service.IGasShiftService shifts;
+    @Autowired private com.ruoyi.gas.mapper.GasPayTxnMapper payments;
+    private boolean traceBrowserStopped=true;
     private final ObjectMapper json = new ObjectMapper();
     private final HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5)).build();
@@ -63,9 +70,9 @@ class GasH5StationHttpTest
         try (var connection = datasource.getConnection()) {
             URI uri = URI.create(connection.getMetaData().getURL().substring(5));
             assertTrue(Set.of("127.0.0.1", "localhost").contains(uri.getHost()), "only approved loopback DB");
-            assertEquals("/ry", uri.getPath());
+            GasLocalTestTarget.assertExpected(connection);
             assertEquals(3306, uri.getPort() < 0 ? 3306 : uri.getPort());
-            assertEquals("ry", connection.getCatalog());
+            assertEquals("LEGACY",GasLocalTestTarget.mode());
         }
     }
 
@@ -261,6 +268,76 @@ class GasH5StationHttpTest
         }
     }
 
+    @Test
+    @EnabledIfEnvironmentVariable(named="PLAYWRIGHT_MODULE",matches=".+")
+    void realManagementTraceBrowserScopeFiltersAndExcelBeforeAndAfterSupply() throws Exception
+    {
+        Fixture own=fixture(null,102), other=fixture(null,102), denied=fixture(null,103);
+        var first=traceOrder(own,"CNG");var outside=traceOrder(other,"LNG");
+        traceBrowser(own,other,denied,first,outside,false);
+        var receipt=new com.ruoyi.gas.domain.GasPurchaseReceipt();receipt.setBatchId(own.traceBatch);
+        receipt.setQty(new BigDecimal("50"));receipt.setReceivedAt(new java.util.Date());receipt.setCreateBy("trace-browser");
+        inventory.receive(receipt);
+        traceBrowser(own,other,denied,first,outside,true);
+    }
+
+    private com.ruoyi.gas.domain.GasOrder traceOrder(Fixture f,String gas)
+    {
+        var local=new org.springframework.transaction.support.TransactionTemplate(tx.getTransactionManager());
+        local.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        local.executeWithoutResult(status->{
+            jdbc.update("insert into gas_gun(station_id,gun_no,gas_type,status) values(?,1,?,'0')",f.stationId,gas);
+            f.traceGun=jdbc.queryForObject("select last_insert_id()",Long.class);
+            jdbc.update("insert into gas_gun_price(gun_id,price,effective_from) values(?,3.5,date_sub(sysdate(),interval 1 minute))",f.traceGun);
+            jdbc.update("insert into gas_member(openid,phone,phone_bound_at,status) values(?,?,sysdate(),'0')",f.login+"-buyer","139"+String.format("%08d",f.stationId));
+            f.traceMember=jdbc.queryForObject("select last_insert_id()",Long.class);
+            jdbc.update("insert into gas_buyer_merchant(buyer_id,channel,merchant_no,status) values(?,'LAKALA',?,'0')",f.buyerId,f.login);
+            jdbc.update("insert into gas_staff_binding(user_id,openid,station_id,bound_at) values(?,?,?,sysdate())",f.userId,f.login+"-staff",f.stationId);
+            jdbc.update("insert into gas_purchase_batch(batch_no,buyer_id,station_id,gas_type,purchase_date,qty,unit_price,amount) values(?,?,?,?,curdate(),200,3,600)",f.login,f.buyerId,f.stationId,gas);
+            f.traceBatch=jdbc.queryForObject("select last_insert_id()",Long.class);
+            var receipt=new com.ruoyi.gas.domain.GasPurchaseReceipt();receipt.setBatchId(f.traceBatch);receipt.setQty(new BigDecimal("100"));receipt.setReceivedAt(new java.util.Date());receipt.setCreateBy("trace-browser");inventory.receive(receipt);
+        });
+        var member=com.ruoyi.gas.h5.H5User.member(f.login+"-buyer",f.traceMember,true);
+        var order=orders.createOrder(member,f.traceGun,new BigDecimal("280"));f.traceOrder=order.getOrderId();
+        orders.pay(member,order.getOrderNo());var payment=payments.selectPayingByOrderId(order.getOrderId());
+        assertEquals("success",orders.handleNotify(payment.getMerchantId(),payment.getOutTradeNo(),"trace-"+f.stationId,"WECHAT","280.00","{}"));
+        var actor=com.ruoyi.gas.h5.H5User.staff(f.login+"-staff",f.userId,f.stationId,com.ruoyi.gas.h5.H5User.ROLE_STATION_ADMIN);
+        Long shiftId=shifts.startShift(actor).getShiftId();
+        String verificationId=(String)staff.inspectRedeemToken(actor,orders.redeemToken(member,order.getOrderNo()).getToken()).get("verificationId");
+        staff.redeem(actor,verificationId,shiftId,new BigDecimal("120"));
+        return order;
+    }
+
+    private void traceBrowser(Fixture f,Fixture other,Fixture denied,com.ruoyi.gas.domain.GasOrder own,com.ruoyi.gas.domain.GasOrder outside,boolean after) throws Exception
+    {
+        Path root=Path.of("").toAbsolutePath();while(root!=null&&!Files.exists(root.resolve("h5/package.json")))root=root.getParent();assertNotNull(root);
+        Path artifacts=Files.createTempDirectory("gas-m2-trace-browser-");
+        Process child=new ProcessBuilder("node","tests/m2-trace.acceptance.mjs").directory(root.resolve("h5").toFile())
+                .redirectErrorStream(true).redirectOutput(artifacts.resolve("browser.log").toFile()).start();
+        traceBrowserStopped=false;
+        try {
+            try(var input=child.getOutputStream()) {
+                Map<String,Object> arguments=new LinkedHashMap<>(Map.of("backend","http://127.0.0.1:"+port,"login",f.login,"password",f.password,
+                        "orderId",own.getOrderId(),"orderNo",own.getOrderNo(),"otherOrderId",outside.getOrderId(),
+                        "otherOrderNo",outside.getOrderNo(),"otherStationId",other.stationId,"after",after,"artifacts",artifacts.toString()));
+                arguments.put("deniedLogin",denied.login);arguments.put("deniedPassword",denied.password);
+                input.write(json.writeValueAsBytes(arguments));
+            }
+            assertTrue(child.waitFor(120,TimeUnit.SECONDS),"trace browser timeout");
+            assertEquals(0,child.exitValue(),"trace browser failed; sanitized evidence: "+artifacts);
+            try(var in=Files.newInputStream(artifacts.resolve("summary.xlsx"));var book=org.apache.poi.ss.usermodel.WorkbookFactory.create(in)) {
+                assertEquals(1,book.getSheetAt(0).getLastRowNum());assertEquals(own.getOrderNo(),book.getSheetAt(0).getRow(1).getCell(1).getStringCellValue());
+            }
+            try(var in=Files.newInputStream(artifacts.resolve("allocations.xlsx"));var book=org.apache.poi.ss.usermodel.WorkbookFactory.create(in)) {
+                assertEquals(after?2:1,book.getSheetAt(0).getLastRowNum());
+            }
+            System.out.println("M2 trace browser, real Shiro/station scope/Excel PASS: "+artifacts);
+        } finally {
+            if(child.isAlive()){child.descendants().forEach(ProcessHandle::destroy);child.destroyForcibly();child.waitFor(10,TimeUnit.SECONDS);}
+            traceBrowserStopped=!child.isAlive();assertTrue(traceBrowserStopped,"refuse cleanup while trace browser lives");
+        }
+    }
+
     private void assertPages(JsonNode first, JsonNode second, String key, int total)
     {
         assertEquals(total, first.path("total").asInt()); assertEquals(total, second.path("total").asInt());
@@ -380,10 +457,22 @@ class GasH5StationHttpTest
         });
         fixtures.add(f); buyerIds.add(f.buyerId); return f;
     }
-    private static class Fixture { long stationId, buyerId, deptId, userId; String login, password; }
+    private static class Fixture { long stationId, buyerId, deptId, userId; Long traceGun,traceMember,traceBatch,traceOrder; String login, password; }
 
     @AfterEach void cleanup()
     {
+        assertTrue(traceBrowserStopped,"refuse cleanup while trace browser lives");
+        for(Fixture f:fixtures) tx.executeWithoutResult(status->{
+            if(f.traceOrder!=null) {
+                jdbc.update("delete from gas_dynamic_token where token_type='REDEEM' and ref_id=?",f.traceOrder);
+                for(String table:List.of("gas_inventory_allocation","gas_inventory_consumption","gas_inventory_reservation","gas_inventory_reserve_task","gas_order_log","gas_pay_txn"))jdbc.update("delete from "+table+" where order_id=?",f.traceOrder);
+                jdbc.update("delete from gas_redeem_verification where order_id=?",f.traceOrder);
+                jdbc.update("delete from gas_order where order_id=?",f.traceOrder);
+            }
+            if(f.traceMember!=null)jdbc.update("delete from gas_member where member_id=?",f.traceMember);
+            if(f.traceGun!=null){jdbc.update("delete from gas_gun_price where gun_id=?",f.traceGun);jdbc.update("delete from gas_gun where gun_id=?",f.traceGun);}
+            if(f.traceBatch!=null){jdbc.update("delete from gas_shift where station_id=?",f.stationId);jdbc.update("delete from gas_buyer_merchant where buyer_id=?",f.buyerId);}
+        });
         tx.executeWithoutResult(status -> {
             for (Fixture f : fixtures) {
                 jdbc.update("delete from gas_station_write_request where station_id=?", f.stationId);

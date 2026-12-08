@@ -1,6 +1,9 @@
 package com.ruoyi.web.controller.gas;
 
 import java.util.List;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
@@ -39,11 +42,16 @@ public class GasPurchasePaymentController extends BaseController
 
     @Autowired
     private IGasPurchaseBatchService batchService;
+    @Autowired
+    private GasStationAccess stationAccess;
+    @Autowired
+    private GasManagementSupport records;
 
     @RequiresPermissions("gas:payment:list")
     @GetMapping()
     public String payment()
     {
+        stationAccess.scopedStationId("gas:payment:list");
         return prefix + "/payment";
     }
 
@@ -52,8 +60,10 @@ public class GasPurchasePaymentController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasPurchasePayment payment)
     {
-        startPage();
+        stationAccess.scope(payment, "gas:payment:list");
+        GasManagementSupport.page();
         List<GasPurchasePayment> list = paymentService.selectPaymentList(payment);
+        records.actions(list, GasPurchasePayment::getStationId, "gas:payment:list", "gas:payment:remove");
         return getDataTable(list);
     }
 
@@ -61,18 +71,19 @@ public class GasPurchasePaymentController extends BaseController
     @RequiresPermissions("gas:payment:export")
     @PostMapping("/export")
     @ResponseBody
-    public AjaxResult export(GasPurchasePayment payment)
+    public void export(GasPurchasePayment payment, HttpServletResponse response)
     {
-        List<GasPurchasePayment> list = paymentService.selectPaymentList(payment);
-        ExcelUtil<GasPurchasePayment> util = new ExcelUtil<GasPurchasePayment>(GasPurchasePayment.class);
-        return util.exportExcel(list, "采购付款数据");
+        stationAccess.scope(payment, "gas:payment:list", "gas:payment:export");
+        GasManagementSupport.export(response, GasPurchasePayment.class, () -> paymentService.selectPaymentList(payment), "采购付款登记(非转账)");
     }
 
     @RequiresPermissions("gas:payment:add")
     @GetMapping("/add")
     public String add(ModelMap mmap)
     {
-        mmap.put("batches", batchService.selectBatchList(new GasPurchaseBatch()));
+        GasPurchaseBatch query = new GasPurchaseBatch();
+        stationAccess.scope(query, "gas:payment:list", "gas:payment:add");
+        mmap.put("batches", batchService.selectBatchList(query));
         return prefix + "/add";
     }
 
@@ -80,8 +91,10 @@ public class GasPurchasePaymentController extends BaseController
     @RequiresPermissions("gas:payment:add")
     @PostMapping("/add")
     @ResponseBody
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AjaxResult addSave(@Validated GasPurchasePayment payment)
     {
+        records.batch(payment.getBatchId(), true, "gas:payment:list", "gas:payment:add");
         payment.setCreateBy(getLoginName());
         return toAjax(paymentService.insertPayment(payment));
     }
@@ -90,12 +103,11 @@ public class GasPurchasePaymentController extends BaseController
     @RequiresPermissions("gas:payment:remove")
     @PostMapping("/remove")
     @ResponseBody
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AjaxResult remove(String ids)
     {
-        if (StringUtils.isEmpty(ids))
-        {
-            return error("请选择要删除的付款记录");
-        }
-        return toAjax(paymentService.deletePaymentByIds(Convert.toLongArray(ids)));
+        Long[] paymentIds = GasManagementSupport.ids(ids);
+        records.lockPaymentBatches(paymentIds, "gas:payment:list", "gas:payment:remove");
+        return toAjax(paymentService.deletePaymentByIds(paymentIds));
     }
 }

@@ -22,13 +22,13 @@ import com.ruoyi.common.utils.StringUtils;
 @Component
 public class H5AuthInterceptor implements HandlerInterceptor
 {
-    @Autowired
-    private H5TokenService tokenService;
+    @Autowired private com.ruoyi.gas.identity.H5IdentityTokens identityTokens;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
             throws IOException
     {
+        H5UserContext.clear();
         String auth = request.getHeader("Authorization");
         if (StringUtils.isEmpty(auth) || !auth.startsWith("Bearer "))
         {
@@ -37,13 +37,19 @@ public class H5AuthInterceptor implements HandlerInterceptor
         }
         try
         {
-            H5User user = tokenService.verify(auth.substring(7).trim());
+            H5User user = H5User.identity(identityTokens.authenticate(auth.substring(7).trim()));
             H5UserContext.set(user);
             return true;
         }
         catch (JWTVerificationException e)
         {
             writeUnauthorized(response, "登录凭证无效或已过期，请重新授权");
+            return false;
+        }
+        catch (com.ruoyi.common.exception.ServiceException e)
+        {
+            H5UserContext.clear();
+            writeUnauthorized(response, e.getMessage());
             return false;
         }
     }

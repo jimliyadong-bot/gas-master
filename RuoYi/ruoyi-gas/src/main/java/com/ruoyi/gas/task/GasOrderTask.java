@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import com.ruoyi.gas.mapper.GasDynamicTokenMapper;
 import com.ruoyi.gas.service.IGasCouponService;
 import com.ruoyi.gas.service.IH5OrderService;
+import com.ruoyi.gas.service.impl.InventoryReservationV2Service;
 
 /**
  * 订单定时任务（RuoYi Quartz 调度，sys_job invoke_target = gasOrderTask.closeExpired()）
@@ -32,8 +33,11 @@ public class GasOrderTask
     @Autowired
     private IGasCouponService couponService;
 
+    @Autowired private InventoryReservationV2Service reservationV2;
+
     public void closeExpired()
     {
+        recoverReservations();
         try
         {
             int closed = orderService.closeExpiredOrders();
@@ -59,6 +63,17 @@ public class GasOrderTask
         catch (Exception e)
         {
             log.error("动态码清理失败", e);
+        }
+    }
+
+    /** Reuses the existing Quartz entry; no new sys_job/activation records are installed implicitly. */
+    public void recoverReservations()
+    {
+        try {
+            int recovered = reservationV2.recoverDue(100);
+            if (recovered > 0) log.info("库存预占任务恢复：{} 单", recovered);
+        } catch (Exception e) {
+            log.warn("库存预占任务扫描暂不可用，持久任务保留");
         }
     }
 }

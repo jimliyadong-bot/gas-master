@@ -30,6 +30,7 @@ import { showToast } from 'vant'
 import { confirmDialog } from '../api/request'
 import { stationProfile, stationOverview, createStationBatch } from '../api/station'
 import { createStationIdentity } from '../utils/station-identity'
+import { workIdentityKey, assertNoPriorWorkDraft } from '../utils/work-identity'
 import { createStationDraft, localDateTime, positiveDecimal, purchaseAmount } from '../utils/station-draft'
 const emptyFields = () => ({ gasType: 'CNG', purchaseDate: localDateTime().slice(0, 10), qty: '', unitPrice: '', remark: '' })
 const fields = ref(emptyFields())
@@ -54,7 +55,9 @@ async function initialize() {
     if (!alive || identity !== session) return
     session.assertCurrent()
     stationName.value = info.data.stationName
-    draft = createStationDraft(`gas:station-batch:${me.userId}:${me.stationId}`, fields.value, window.sessionStorage)
+    const draftKey = `gas:station-batch:${workIdentityKey(me)}`
+    assertNoPriorWorkDraft(window.sessionStorage, 'gas:station-batch:', draftKey, me.memberId)
+    draft = createStationDraft(draftKey, fields.value, window.sessionStorage)
     const saved = draft.read()
     if (saved) { fields.value = saved.fields; pending.value = saved.pending }
     ready.value = true

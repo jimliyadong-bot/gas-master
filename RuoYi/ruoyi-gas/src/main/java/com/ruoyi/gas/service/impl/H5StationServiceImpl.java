@@ -19,7 +19,6 @@ import com.github.pagehelper.PageInfo;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.uuid.IdUtils;
 import com.ruoyi.gas.domain.*;
@@ -31,6 +30,7 @@ import com.ruoyi.gas.service.*;
 
 /** 本站站管业务。权限每次查库，管理操作不依赖当班；无付款、票据或跨站档案写入口。 */
 @Service
+@Transactional(isolation=Isolation.READ_COMMITTED)
 public class H5StationServiceImpl implements IH5StationService
 {
     private final IGasShiftService identityService;
@@ -40,7 +40,7 @@ public class H5StationServiceImpl implements IH5StationService
     private final GasBuyerMapper buyerMapper;
     private final GasPurchaseBatchMapper batchMapper;
     private final GasPurchaseReceiptMapper receiptMapper;
-    private final GasStationWriteRequestMapper requestMapper;
+    @org.springframework.beans.factory.annotation.Autowired private GasH5StationWriteRequestMapper h5Requests;
     private final Validator validator;
 
     public H5StationServiceImpl(IGasShiftService identityService, IGasPurchaseBatchService batchService,
@@ -55,14 +55,13 @@ public class H5StationServiceImpl implements IH5StationService
         this.buyerMapper = buyerMapper;
         this.batchMapper = batchMapper;
         this.receiptMapper = receiptMapper;
-        this.requestMapper = requestMapper;
         this.validator = validator;
     }
 
     @Override
     public Map<String, Object> overview(H5User user)
     {
-        identityService.requireStationAdminUser(user);
+        identityService.requireWorkUser(user, true);
         GasStation station = stationMapper.selectStationById(user.getStationId());
         GasInventoryPool query = new GasInventoryPool();
         query.setStationId(user.getStationId());
@@ -77,7 +76,7 @@ public class H5StationServiceImpl implements IH5StationService
     @Override
     public Map<String, Object> batches(H5User user, int page, int size, String gasType, String batchNo)
     {
-        identityService.requireStationAdminUser(user);
+        identityService.requireWorkUser(user, true);
         if (gasType != null && !gasType.isEmpty() && !"CNG".equals(gasType) && !"LNG".equals(gasType))
             throw new ServiceException("气种只能为CNG或LNG");
         if (batchNo != null && batchNo.length() > 32) throw new ServiceException("批次号最多32个字符");
@@ -91,7 +90,7 @@ public class H5StationServiceImpl implements IH5StationService
     @Override
     public Map<String, Object> batchDetail(H5User user, Long batchId)
     {
-        identityService.requireStationAdminUser(user);
+        identityService.requireWorkUser(user, true);
         GasPurchaseBatch batch = requireBatch(user, batchId, false);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("batch", batch);
@@ -102,7 +101,7 @@ public class H5StationServiceImpl implements IH5StationService
     @Override
     public Map<String, Object> receipts(H5User user, Long batchId, int page, int size)
     {
-        identityService.requireStationAdminUser(user);
+        identityService.requireWorkUser(user, true);
         requireBatch(user, batchId, false);
         GasPurchaseReceipt query = new GasPurchaseReceipt();
         query.setStationId(user.getStationId());
@@ -114,13 +113,13 @@ public class H5StationServiceImpl implements IH5StationService
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public GasPurchaseBatch createBatch(H5User user, CreateBatch input)
     {
-        SysUser admin = identityService.requireStationAdminUser(user);
+        H5User admin = identityService.requireWorkUser(user, true);
         validate(input);
         BigDecimal amount = input.qty().multiply(input.unitPrice()).setScale(2, RoundingMode.HALF_UP);
         if (amount.compareTo(new BigDecimal("0.01")) < 0 || amount.compareTo(new BigDecimal("9999999999.99")) > 0)
             throw new ServiceException("采购金额须为0.01至9999999999.99元，请调整数量或单价");
         String purchaseDate = date(input.purchaseDate(), "yyyy-MM-dd");
-        GasStationWriteRequest request = claim(user, "CREATE_BATCH", input.requestId(),
+        GasH5StationWriteRequest request = claim(user, "CREATE_BATCH", input.requestId(),
                 fingerprint(input.gasType(), purchaseDate, number(input.qty()), number(input.unitPrice()), text(input.remark())));
         if (request.getResultId() != null) return requireBatch(user, request.getResultId(), false);
 
@@ -145,10 +144,10 @@ public class H5StationServiceImpl implements IH5StationService
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public GasPurchaseReceipt receive(H5User user, Long batchId, CreateReceipt input)
     {
-        SysUser admin = identityService.requireStationAdminUser(user);
+        H5User admin = identityService.requireWorkUser(user, true);
         validate(input);
         if (batchId == null || batchId <= 0) throw new ServiceException("采购批次不存在或无权访问");
-        GasStationWriteRequest request = claim(user, "CREATE_RECEIPT", input.requestId(),
+        GasH5StationWriteRequest request = claim(user, "CREATE_RECEIPT", input.requestId(),
                 fingerprint(batchId.toString(), number(input.qty()), date(input.receivedAt(), "yyyy-MM-dd HH:mm:ss"), text(input.remark())));
         // 锁住批次后检查本站，避免后台并发更改未到货批次归属的检查／写入间隙。
         requireBatch(user, batchId, true);
@@ -180,25 +179,27 @@ public class H5StationServiceImpl implements IH5StationService
         return batch;
     }
 
-    private GasStationWriteRequest claim(H5User user, String operation, String requestId, String hash)
+    private GasH5StationWriteRequest claim(H5User user, String operation, String requestId, String hash)
     {
-        GasStationWriteRequest key = new GasStationWriteRequest();
+        GasH5StationWriteRequest key = new GasH5StationWriteRequest();
         key.setStationId(user.getStationId());
-        key.setUserId(user.getUserId());
+        key.setMemberId(user.getMemberId());
+        key.setBindingId(user.getBindingId());
+        key.setAuthVersion(user.getAuthVersion());
         key.setOperation(operation);
         key.setRequestId(requestId);
         key.setPayloadHash(hash);
-        requestMapper.claim(key);
-        GasStationWriteRequest saved = requestMapper.selectForUpdate(key);
+        h5Requests.claim(key);
+        GasH5StationWriteRequest saved = h5Requests.selectForUpdate(key);
         if (saved == null) throw new ServiceException("提交记录不存在，请重试");
         if (!hash.equals(saved.getPayloadHash())) throw new ServiceException("请求号已用于不同内容，请勿修改重试数据");
         return saved;
     }
 
-    private void complete(GasStationWriteRequest request, Long resultId)
+    private void complete(GasH5StationWriteRequest request, Long resultId)
     {
         request.setResultId(resultId);
-        if (requestMapper.complete(request) != 1) throw new ServiceException("提交结果已变更，请刷新核对");
+        if (h5Requests.complete(request) != 1) throw new ServiceException("提交结果已变更，请刷新核对");
     }
 
     private void validate(Object input)
@@ -219,7 +220,7 @@ public class H5StationServiceImpl implements IH5StationService
         finally { PageHelper.clearPage(); }
     }
 
-    private static String operator(SysUser admin) { return admin.getUserId() + ":" + admin.getLoginName(); }
+    private static String operator(H5User admin) { return admin.operator(); }
     private static String text(String value) { return value == null ? "" : value.trim(); }
     private static String number(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
     private static String date(Date value, String pattern)

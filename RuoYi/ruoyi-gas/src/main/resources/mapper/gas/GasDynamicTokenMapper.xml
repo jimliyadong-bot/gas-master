@@ -33,6 +33,14 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		limit 1
 	</select>
 
+    <select id="selectValidByTokenForUpdate" resultMap="GasDynamicTokenResult" flushCache="true" useCache="false">
+        select token_id, token_type, ref_id, token, expire_at, used_at, create_time
+        from gas_dynamic_token
+        where token = #{token} and token_type = #{tokenType}
+          and used_at is null and expire_at > #{now}
+        limit 1 for update
+    </select>
+
 	<update id="markUsed" parameterType="Long">
 		update gas_dynamic_token
 		set used_at = sysdate()

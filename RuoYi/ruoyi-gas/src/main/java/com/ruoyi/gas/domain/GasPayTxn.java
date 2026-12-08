@@ -33,6 +33,12 @@ public class GasPayTxn
     /** 收款商户配置ID */
     private Long merchantId;
 
+    /** M4: immutable first-launch routing evidence; null means unverified historical transaction. */
+    private String merchantNoSnapshot;
+    private String merchantChannelSnapshot;
+    private String currencySnapshot;
+    private String gatewayModeSnapshot;
+
     /** 我方交易号 */
     private String outTradeNo;
 
@@ -91,6 +97,15 @@ public class GasPayTxn
     {
         this.merchantId = merchantId;
     }
+
+    public String getMerchantNoSnapshot(){return merchantNoSnapshot;}
+    public void setMerchantNoSnapshot(String v){merchantNoSnapshot=v;}
+    public String getMerchantChannelSnapshot(){return merchantChannelSnapshot;}
+    public void setMerchantChannelSnapshot(String v){merchantChannelSnapshot=v;}
+    public String getCurrencySnapshot(){return currencySnapshot;}
+    public void setCurrencySnapshot(String v){currencySnapshot=v;}
+    public String getGatewayModeSnapshot(){return gatewayModeSnapshot;}
+    public void setGatewayModeSnapshot(String v){gatewayModeSnapshot=v;}
 
     public String getOutTradeNo()
     {

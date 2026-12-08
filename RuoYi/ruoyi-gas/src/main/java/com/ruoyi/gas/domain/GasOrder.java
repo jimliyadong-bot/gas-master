@@ -483,4 +483,18 @@ public class GasOrder extends BaseEntity
     {
         this.memberPhone = memberPhone;
     }
+
+    // H5 V1 actor namespace; legacy staff IDs are never reused.
+    private Long proxyH5MemberId;
+    public Long getProxyH5MemberId() { return proxyH5MemberId; }
+    public void setProxyH5MemberId(Long value) { proxyH5MemberId=value; }
+    private Long redeemH5MemberId;
+    public Long getRedeemH5MemberId() { return redeemH5MemberId; }
+    public void setRedeemH5MemberId(Long value) { redeemH5MemberId=value; }
+    private String proxyH5Name;
+    public String getProxyH5Name() { return proxyH5Name; }
+    public void setProxyH5Name(String value) { proxyH5Name=value; }
+    private String redeemH5Name;
+    public String getRedeemH5Name() { return redeemH5Name; }
+    public void setRedeemH5Name(String value) { redeemH5Name=value; }
 }

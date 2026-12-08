@@ -5,6 +5,7 @@ import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
@@ -13,6 +14,7 @@ import com.ruoyi.gas.mapper.GasSmsLogMapper;
 import com.ruoyi.gas.service.IGasConfigService;
 import com.ruoyi.gas.service.IH5SmsService;
 import com.ruoyi.gas.sms.ISmsSender;
+import com.ruoyi.gas.sms.SmsSendResult;
 
 /**
  * H5 短信验证码服务实现
@@ -27,6 +29,10 @@ public class H5SmsServiceImpl implements IH5SmsService
 {
     private static final String BIZ_VERIFY_CODE = "VERIFY_CODE";
     private static final String TEMPLATE_CODE = "H5_BIND_PHONE";
+    private static final String MOCK_CODE = "123456";
+
+    @Value("${gas.h5.mock-mode:false}")
+    private boolean mockMode;
 
     /** 手机号格式：1 开头 11 位 */
     private static final String PHONE_PATTERN = "^1[3-9]\\d{9}$";
@@ -70,26 +76,37 @@ public class H5SmsServiceImpl implements IH5SmsService
             throw new ServiceException("当前网络今日验证码已达上限，请明天再试");
         }
 
-        String code = String.format("%06d", random.nextInt(1000000));
-        boolean ok = smsSender.send(phone, TEMPLATE_CODE, "{\"code\":\"******\"}", BIZ_VERIFY_CODE);
+        String code = mockMode ? MOCK_CODE : String.format("%06d", random.nextInt(1000000));
+        SmsSendResult result;
+        try {
+            result = smsSender.sendDetailed(phone, TEMPLATE_CODE, "{\"code\":\"" + code + "\"}", BIZ_VERIFY_CODE);
+            if (result == null) result = SmsSendResult.unknown(TEMPLATE_CODE);
+        } catch (Exception ignored) { result = SmsSendResult.unknown(TEMPLATE_CODE); }
+        boolean compatible = mockMode ? result.outcome() == SmsSendResult.Outcome.MOCK
+                : result.outcome() == SmsSendResult.Outcome.ACCEPTED;
+        if (result.successful() && !compatible)
+            result = new SmsSendResult(SmsSendResult.Outcome.REJECTED, TEMPLATE_CODE, null, "MODE_MISMATCH");
 
-        // 无论占位实现成功与否都留痕（阶段8接阿里云后 status 反映真实结果）
+        // 真实验证码仅交给发送边界；日志永久掩码。SUCCESS仅表示平台受理，不代表送达。
         GasSmsLog smsLog = new GasSmsLog();
         smsLog.setPhone(phone);
-        smsLog.setTemplateCode(TEMPLATE_CODE);
+        smsLog.setTemplateCode(result.templateCode());
         smsLog.setParams("{\"code\":\"******\"}");
         smsLog.setBizType(BIZ_VERIFY_CODE);
         smsLog.setClientIp(clientIp);
-        smsLog.setStatus(ok ? "SUCCESS" : "FAILED");
-        if (!ok)
-        {
-            smsLog.setErrorMsg("短信通道返回失败");
-        }
-        smsLogMapper.insertSmsLog(smsLog);
+        smsLog.setStatus(result.auditStatus());
+        smsLog.setProviderBizId(result.providerBizId());
+        smsLog.setErrorMsg(result.reason());
+        if (smsLogMapper.insertSmsLog(smsLog) != 1)
+            throw new ServiceException("短信记录结果未确认，请稍后重试");
 
-        if (!ok)
+        if (!result.successful())
         {
-            throw new ServiceException("短信发送失败，请稍后重试");
+            if (result.outcome() == SmsSendResult.Outcome.UNKNOWN)
+                throw new ServiceException("短信发送结果未确认，请稍后再试");
+            if (result.outcome() == SmsSendResult.Outcome.DISABLED)
+                throw new ServiceException("短信通道尚未启用，请联系管理员");
+            throw new ServiceException("短信发送未成功，请稍后重试");
         }
         codeCache.put(phone, new CodeEntry(code,
                 System.currentTimeMillis() + longConfig("sms.code.ttl.minutes", 5) * 60_000));

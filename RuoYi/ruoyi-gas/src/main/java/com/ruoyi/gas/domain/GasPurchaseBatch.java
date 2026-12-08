@@ -84,10 +84,18 @@ public class GasPurchaseBatch extends BaseEntity
     private String buyerName;
 
     /** 累计到货数量（联查） */
+    @Excel(name = "累计到货数量")
     private BigDecimal receivedQty;
 
     /** 累计付款金额（联查） */
+    @Excel(name = "累计登记付款")
     private BigDecimal paidAmount;
+
+    /** 采购金额减累计登记付款；可负，不代表渠道到账或自动退款。 */
+    @Excel(name = "未登记付款余额（可负）")
+    private BigDecimal unpaidAmount;
+    public BigDecimal getUnpaidAmount() { return unpaidAmount; }
+    public void setUnpaidAmount(BigDecimal value) { unpaidAmount = value; }
 
     public Long getBatchId() { return batchId; }
     public void setBatchId(Long batchId) { this.batchId = batchId; }
@@ -105,6 +113,7 @@ public class GasPurchaseBatch extends BaseEntity
     public void setStationId(Long stationId) { this.stationId = stationId; }
 
     @NotBlank(message = "气种不能为空")
+    @jakarta.validation.constraints.Pattern(regexp = "CNG|LNG", message = "气种只能为CNG或LNG")
     public String getGasType() { return gasType; }
     public void setGasType(String gasType) { this.gasType = gasType; }
 

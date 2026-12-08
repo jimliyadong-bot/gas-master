@@ -27,6 +27,16 @@ public class PayGatewayRouter
     @Autowired(required = false)
     private IPayGateway lakalaPayGateway;
 
+    /** Stable configuration of this application instance, captured with each new payment. */
+    public String mode() { return mockMode ? "MOCK" : "REAL"; }
+
+    /** Payment retries and future refund dispatch must use the original transaction's route evidence. */
+    public IPayGateway routeForPayment(com.ruoyi.gas.domain.GasPayTxn txn, GasBuyerMerchant merchant)
+    {
+        PaymentRouteSnapshot.requireMatches(txn, merchant, mode());
+        return route(merchant);
+    }
+
     public IPayGateway route(GasBuyerMerchant merchant)
     {
         if (!mockMode)

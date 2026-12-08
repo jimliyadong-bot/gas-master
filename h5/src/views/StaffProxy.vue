@@ -39,6 +39,8 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { showToast } from 'vant'
+import { onUnmounted } from 'vue'
+import { createStationIdentity } from '../utils/station-identity'
 import { inspectMemberToken, createProxyOrder } from '../api/h5'
 import { scanQrCode } from '../api/scan'
 
@@ -52,6 +54,11 @@ const loading = ref(false)
 const submitting = ref(false)
 const created = ref(null)
 let inspectSequence = 0
+let live = true
+const identity = createStationIdentity(localStorage, () => { inspectSequence++; info.value = null; created.value = null })
+const storageChanged = event => identity.storageChanged(event)
+window.addEventListener('storage', storageChanged)
+onUnmounted(() => { live = false; inspectSequence++; window.removeEventListener('storage', storageChanged) })
 
 watch(token, () => {
   inspectSequence++
@@ -62,6 +69,7 @@ watch(token, () => {
 }, { flush: 'sync' })
 
 async function inspect() {
+  identity.assertCurrent()
   const requestedToken = token.value.trim()
   if (requestedToken.length !== 32) return
   const sequence = ++inspectSequence
@@ -70,8 +78,8 @@ async function inspect() {
   created.value = null
   loading.value = true
   try {
-    const data = (await inspectMemberToken(requestedToken)).data
-    if (sequence !== inspectSequence || requestedToken !== token.value) return
+    const data = (await inspectMemberToken(requestedToken, identity)).data
+    if (!live || sequence !== inspectSequence || requestedToken !== token.value) return
     inspectedToken.value = requestedToken
     info.value = data
     gunId.value = (data.guns || []).find(g => g.enabled)?.gunId || null
@@ -84,6 +92,7 @@ async function onScan() {
   if (value) { token.value = value.trim(); await inspect() }
 }
 async function submit() {
+  identity.assertCurrent()
   if (!info.value || inspectedToken.value !== token.value) { showToast('会员码已变化，请重新识别'); return }
   if (!gunId.value) { showToast('请选择有当前价格的加气枪'); return }
   const orderAmount = amount.value.trim()
@@ -92,7 +101,9 @@ async function submit() {
   const submittedInfo = info.value
   submitting.value = true
   try {
-    const result = (await createProxyOrder({ token: submittedToken, shiftId: submittedInfo.shiftId, gunId: gunId.value, orderAmount })).data
+    const result = (await createProxyOrder({ token: submittedToken, shiftId: submittedInfo.shiftId, gunId: gunId.value, orderAmount }, identity)).data
+    identity.assertCurrent()
+    if (!live) return
     if (info.value === submittedInfo) info.value = null
     if (token.value === submittedToken) token.value = ''
     created.value = result

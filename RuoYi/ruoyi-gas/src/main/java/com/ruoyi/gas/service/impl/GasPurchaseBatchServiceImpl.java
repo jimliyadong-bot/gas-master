@@ -157,7 +157,12 @@ public class GasPurchaseBatchServiceImpl implements IGasPurchaseBatchService
         {
             throw new ServiceException("采购批次不存在或已被删除");
         }
-        if ("INVOICED".equals(invoiceStatus) && StringUtils.isEmpty(invoiceNo))
+        if (!"INVOICED".equals(invoiceStatus) && !"UNINVOICED".equals(invoiceStatus))
+        {
+            throw new ServiceException("票据状态只能为未开票或已开票");
+        }
+        if (invoiceNo != null && invoiceNo.length() > 64) throw new ServiceException("发票号不能超过64字");
+        if ("INVOICED".equals(invoiceStatus) && (invoiceNo == null || invoiceNo.trim().isEmpty()))
         {
             throw new ServiceException("标记为已开票时必须填写发票号");
         }

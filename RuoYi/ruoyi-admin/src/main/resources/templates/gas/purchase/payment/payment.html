@@ -10,6 +10,10 @@
 				<form id="payment-form">
 					<div class="select-list">
 						<ul>
+                            <li>登记的付款日期：<input type="date" name="params[beginDate]"> 至 <input type="date" name="params[endDate]"> <button type="button" data-gas-today>今日（北京时间）</button></li>
+                            <li>气种：<select name="gasType"><option value="">所有</option><option value="CNG">CNG / m³</option><option value="LNG">LNG / kg</option></select></li>
+                            <li>采购商ID：<input name="buyerId" type="number" min="1"></li>
+                            <li>站点ID：<input name="stationId" type="number" min="1" placeholder="仅授权范围内"></li>
 							<li>批次号：<input type="text" name="batchNo"></li>
 							<li>付款方式：<select name="payMethod" th:with="pm=${@dict.getType('gas_purchase_pay_method')}">
 									<option value="">所有</option>
@@ -24,10 +28,11 @@
 				</form>
 			</div>
 
-			<div class="btn-group-sm" id="toolbar" role="group">
-				<a class="btn btn-success" onclick="$.operate.add()" shiro:hasPermission="gas:payment:add"><i class="fa fa-plus"></i> 付款登记</a>
-				<a class="btn btn-warning" onclick="$.table.exportExcel()" shiro:hasPermission="gas:payment:export"><i class="fa fa-download"></i> 导出</a>
-				<a class="btn btn-danger multiple disabled" onclick="$.operate.removeAll()" shiro:hasPermission="gas:payment:remove"><i class="fa fa-remove"></i> 删除</a>
+			<div class="col-sm-12"><p class="alert alert-info">仅登记线下采购付款，不发起转账、不证明资金到账，也不等同司机订单收款。删除登记不代表渠道退款，原操作日志保留。</p></div>
+            <div class="btn-group-sm" id="toolbar" role="group">
+				<a class="btn btn-success" onclick="$.operate.add()" th:if="${@gasStationAccess.allowed('gas:payment:list','gas:payment:add')}"><i class="fa fa-plus"></i> 付款登记</a>
+				<button type="button" class="btn btn-warning" data-gas-export="gas/purchase/payment/export" data-export-form="payment-form" data-export-name="采购付款登记" th:if="${@gasStationAccess.allowed('gas:payment:list','gas:payment:export')}"><i class="fa fa-download"></i> 导出</button>
+				<a class="btn btn-danger multiple disabled" onclick="$.operate.removeAll()" th:if="${@gasStationAccess.allowed('gas:payment:list','gas:payment:remove')}"><i class="fa fa-remove"></i> 删除</a>
 			</div>
 
 			<div class="col-sm-12 select-table table-striped">
@@ -36,8 +41,9 @@
 		</div>
 	</div>
 	<th:block th:include="include :: footer" />
+    <script th:src="@{/gas/management.js}"></script>
 	<script th:inline="javascript">
-		var removeFlag = [[${@permission.hasPermi('gas:payment:remove')}]];
+		var removeFlag = [[${@gasStationAccess.allowed('gas:payment:list','gas:payment:remove') ? '' : 'hidden'}]];
 		var methodDatas = [[${@dict.getType('gas_purchase_pay_method')}]];
 		var prefix = ctx + "gas/purchase/payment";
 
@@ -48,13 +54,16 @@
 				removeUrl: prefix + "/remove",
 				exportUrl: prefix + "/export",
 				modalName: "付款登记",
+                uniqueId: 'paymentId',
 				columns: [{
-					checkbox: true
+					checkbox: true,
+                    formatter: function(value, row) { return { disabled: !row.params?.m5Actions?.['gas:payment:remove'] }; }
 				},
 				{ field: 'batchNo', title: '批次号' },
 				{ field: 'stationName', title: '所属站点' },
 				{ field: 'buyerName', title: '采购商' },
-				{ field: 'amount', title: '付款金额', align: 'right' },
+				{ field: 'gasType', title: '气种' },
+                { field: 'amount', title: '登记付款金额（非转账）', align: 'right' },
 				{ field: 'paidAt', title: '付款日期' },
 				{ field: 'payMethod', title: '付款方式', align: 'center', formatter: function(v) { return $.table.selectDictLabel(methodDatas, v); } },
 				{ field: 'createBy', title: '登记人' },
@@ -62,6 +71,7 @@
 				{
 					title: '操作', align: 'center',
 					formatter: function(value, row, index) {
+                        if (!row.params?.m5Actions?.['gas:payment:remove']) return '';
 						return '<a class="btn btn-danger btn-xs ' + removeFlag + '" href="javascript:void(0)" onclick="$.operate.remove(\'' + row.paymentId + '\')"><i class="fa fa-remove"></i>删除</a>';
 					}
 				}]

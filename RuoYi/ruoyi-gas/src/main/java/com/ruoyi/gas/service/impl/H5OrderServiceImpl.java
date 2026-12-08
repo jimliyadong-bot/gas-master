@@ -43,6 +43,7 @@ public class H5OrderServiceImpl implements IH5OrderService
     @Autowired private GasPayTxnMapper txnMapper;
     @Autowired private GasDynamicTokenMapper tokenMapper;
     @Autowired private IInventoryService inventoryService;
+    @Autowired private InventoryReservationV2Service reservationV2;
     @Autowired private PayGatewayRouter gatewayRouter;
     @Autowired private IGasConfigService configService;
     @Autowired private com.ruoyi.gas.service.IGasCouponService couponService;
@@ -126,21 +127,22 @@ public class H5OrderServiceImpl implements IH5OrderService
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public GasOrder createOrder(H5User user, Long gunId, BigDecimal orderAmount)
     {
         return createOrder(user, gunId, orderAmount, null);
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public GasOrder createOrder(H5User user, Long gunId, BigDecimal orderAmount, Long couponId)
     {
         return createOrder(user, gunId, orderAmount, couponId, null);
     }
 
     @Override
-    @Transactional
+    // Member row serializes identical request IDs; RC avoids missing-key gap locks crossing the pool lock.
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public GasOrder createOrder(H5User user, Long gunId, BigDecimal orderAmount, Long couponId, String requestId)
     {
         requireActiveMember(user);
@@ -164,12 +166,9 @@ public class H5OrderServiceImpl implements IH5OrderService
         GasGun gun = gunMapper.selectGunById(gunId);
         GasStation station = stationMapper.selectStationById(gun.getStationId());
         if (station == null || !"0".equals(station.getStatus())) { throw new ServiceException("站点已停用，无法下单"); }
-        if (inventoryService.selectPoolByStationGas(station.getStationId(), gun.getGasType()) == null)
-        {
-            throw new ServiceException("该站点暂未开放销售（库存未初始化）");
-        }
-        GasCoupon coupon = couponService.lockUsable(couponId, user.getMemberId(), station.getBuyerId(), orderAmount);
         GasOrder order = newOrder(user.getMemberId(), gun, station, price, orderAmount);
+        inventoryService.checkOrderAvailable(station.getStationId(), gun.getGasType(), order.getEstVolume());
+        GasCoupon coupon = couponService.lockUsable(couponId, user.getMemberId(), station.getBuyerId(), orderAmount);
         order.setRequestId(normalizedRequestId);
         applyCoupon(order, coupon);
         order.setStatus(GasOrder.STATUS_WAIT_PAY);
@@ -308,12 +307,15 @@ public class H5OrderServiceImpl implements IH5OrderService
                     txn.setMerchantId(merchant.getMerchantId());
                     txn.setOutTradeNo(order.getOrderNo() + "T" + System.currentTimeMillis());
                     txn.setAmount(order.getPayAmount());
-                    txnMapper.insertTxn(txn);
+                    com.ruoyi.gas.pay.PaymentRouteSnapshot.capture(txn, merchant, gatewayRouter.mode());
+                    if (txnMapper.insertTxn(txn) != 1) { throw new ServiceException("支付流水保存失败"); }
                 }
+                // Do not redirect an existing payment to a changed merchant or manufacture legacy evidence.
+                com.ruoyi.gas.pay.PaymentRouteSnapshot.requireMatches(txn, merchant, gatewayRouter.mode());
                 return new PayLaunchRequest(order, merchant, txn);
             });
         }
-        IPayGateway.PayLaunch launch = gatewayRouter.route(request.merchant).launch(request.txn, request.merchant, request.order);
+        IPayGateway.PayLaunch launch = gatewayRouter.routeForPayment(request.txn, request.merchant).launch(request.txn, request.merchant, request.order);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNo", request.order.getOrderNo());
         result.put("payAmount", request.order.getPayAmount());
@@ -348,18 +350,13 @@ public class H5OrderServiceImpl implements IH5OrderService
             GasOrder order = result.reserveOrder;
             try
             {
-                GasOrder current = orderMapper.selectOrderById(order.getOrderId());
-                if (current == null || !GasOrder.STATUS_PAID.equals(current.getStatus()))
-                {
-                    log.warn("订单状态已变化，跳过库存预占 orderNo={} status={}", order.getOrderNo(), current == null ? null : current.getStatus());
-                    return result.answer;
-                }
-                inventoryService.reserve(order.getOrderId(), order.getStationId(), order.getGasType(), order.getEstVolume(), order.getOrderNo());
+                // Recovery re-reads and locks the order in its own transaction; no check-then-reserve gap.
+                reservationV2.tryRecover(order.getOrderId());
             }
             catch (Exception e)
             {
-                log.error("支付成功但库存预占失败 orderNo={}", order.getOrderNo(), e);
-                orderMapper.updateExceptionNote(order.getOrderId(), "支付成功但库存预占失败，请人工核查");
+                // Durable PENDING survives even if attempt/failure-reporting itself cannot commit.
+                log.warn("库存预占恢复暂不可用，持久任务保留 orderId={}", order.getOrderId());
             }
         }
         return result.answer;
@@ -371,7 +368,7 @@ public class H5OrderServiceImpl implements IH5OrderService
         GasOrder order = orderMapper.selectOrderByIdForUpdate(txn.getOrderId());
         if (order == null) { log.error("支付回调：流水对应订单不存在 txnId={} orderId={}", txn.getTxnId(), txn.getOrderId()); return new NotifyResult("fail: order not found", null); }
         int updated = txnMapper.markSuccess(txn.getTxnId(), channelTradeNo, payChannel, rawNotify);
-        if (updated == 0) { log.info("支付回调幂等命中 outTradeNo={} status={}", txn.getOutTradeNo(), txn.getStatus()); return new NotifyResult("success", null); }
+        if (updated == 0) { log.info("支付回调幂等命中 outTradeNo={} status={}", txn.getOutTradeNo(), txn.getStatus()); return new NotifyResult("success", GasOrder.STATUS_PAID.equals(order.getStatus()) ? order : null); }
         for (GasPayTxn other : txnMapper.selectTxnsByOrderId(order.getOrderId()))
         {
             if (!other.getTxnId().equals(txn.getTxnId()) && GasPayTxn.STATUS_SUCCESS.equals(other.getStatus()))
@@ -389,6 +386,7 @@ public class H5OrderServiceImpl implements IH5OrderService
                 markLatePaid(order, channelTradeNo);
                 return new NotifyResult("success", null);
             }
+            reservationV2.recordPaidIntent(order.getOrderId(), txn.getTxnId());
             insertLog(order.getOrderId(), GasOrder.STATUS_WAIT_PAY, GasOrder.STATUS_PAID, "PAY_NOTIFY", "SYSTEM", channelTradeNo, "支付成功，预占库存 " + order.getEstVolume());
             log.info("支付成功：orderNo={} amount={} txn={}", order.getOrderNo(), txn.getAmount(), txn.getOutTradeNo());
             return new NotifyResult("success", order);
@@ -428,19 +426,38 @@ public class H5OrderServiceImpl implements IH5OrderService
     }
 
     @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public GasDynamicToken redeemToken(H5User user, String orderNo)
     {
-        requireActiveMember(user);
-        GasOrder order = requireOwnedOrder(user, orderNo);
-        if (!GasOrder.STATUS_PAID.equals(order.getStatus())) { throw new ServiceException("订单未支付，无核销码"); }
-        return currentToken(GasDynamicToken.TYPE_REDEEM, order.getOrderId());
+        return redeemToken(user, orderNo, false);
     }
 
     @Override
-    public GasDynamicToken memberToken(H5User user)
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public GasDynamicToken redeemToken(H5User user, String orderNo, boolean refresh)
     {
         requireActiveMember(user);
-        return currentToken(GasDynamicToken.TYPE_MEMBER, user.getMemberId());
+        GasOrder order = requireOwnedOrder(user, orderNo);
+        order = orderMapper.selectOrderByIdForUpdate(order.getOrderId());
+        if (!GasOrder.STATUS_PAID.equals(order.getStatus())) { throw new ServiceException("订单未支付，无核销码"); }
+        return currentToken(GasDynamicToken.TYPE_REDEEM, order.getOrderId(), refresh);
+    }
+
+    @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public GasDynamicToken memberToken(H5User user)
+    {
+        return memberToken(user, false);
+    }
+
+    @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public GasDynamicToken memberToken(H5User user, boolean refresh)
+    {
+        requireActiveMember(user);
+        GasMember member = memberMapper.selectMemberByIdForUpdate(user.getMemberId());
+        if (member == null || !"0".equals(member.getStatus())) throw new ServiceException("会员不存在或已停用");
+        return currentToken(GasDynamicToken.TYPE_MEMBER, user.getMemberId(), refresh);
     }
 
     private static final class PayLaunchRequest
@@ -458,10 +475,11 @@ public class H5OrderServiceImpl implements IH5OrderService
         private NotifyResult(String answer, GasOrder reserveOrder) { this.answer = answer; this.reserveOrder = reserveOrder; }
     }
 
-    private GasDynamicToken currentToken(String tokenType, Long refId)
+    private GasDynamicToken currentToken(String tokenType, Long refId, boolean refresh)
     {
-        GasDynamicToken reusable = tokenMapper.selectReusable(tokenType, refId, minusSeconds(30));
+        GasDynamicToken reusable = refresh ? null : tokenMapper.selectReusable(tokenType, refId, minusSeconds(30));
         if (reusable != null) { return reusable; }
+        tokenMapper.invalidateUnused(tokenType, refId);
         GasDynamicToken token = new GasDynamicToken();
         token.setTokenType(tokenType);
         token.setRefId(refId);
@@ -478,8 +496,11 @@ public class H5OrderServiceImpl implements IH5OrderService
         log.warn("迟到支付：orderNo={} txn={} 已标记待退款", order.getOrderNo(), channelTradeNo);
     }
 
+    @Autowired private com.ruoyi.gas.identity.H5IdentitySessions identities;
+
     private void requireActiveMember(H5User user)
     {
+        identities.consumer(user);
         if (!user.isMember()) { throw new ServiceException("该操作仅限消费者会员"); }
         GasMember member = memberMapper.selectMemberById(user.getMemberId());
         if (member == null || !"0".equals(member.getStatus())) { throw new ServiceException("会员不存在或已停用"); }

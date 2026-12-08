@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{include :: header('销售订单业务追溯')}"></head>
+<body class="gray-bg">
+<main class="wrapper wrapper-content" id="order-detail" th:attr="data-order-no=${order.orderNo}">
+  <h2>销售订单业务追溯</h2>
+  <p class="alert alert-info">只读追溯，不提供原单改写、已完成退款或差额结算。核验不等于完成；退款受理/处理中不代表资金已退。未产生的消耗显示“—”。</p>
+  <section class="ibox"><div class="ibox-content">
+    <h3 th:text="${order.orderNo}"></h3>
+    <dl class="dl-horizontal">
+      <dt>采购商 / 站点</dt><dd><span th:text="${order.buyerName}"></span> / <span th:text="${order.stationName}"></span></dd>
+      <dt>订单状态</dt><dd id="order-status" th:text="${order.status}"></dd>
+      <dt>会员手机号（脱敏）</dt><dd th:text="${order.memberPhone}"></dd>
+      <dt>枪号 / 气种 / 单位</dt><dd><span th:text="${order.gunNo}"></span> / <span th:text="${order.gasType}"></span> / <span th:text="${order.unit}"></span></dd>
+      <dt>枪价快照</dt><dd th:text="${order.unitPrice}"></dd>
+      <dt>原价 / 优惠（元）</dt><dd><span th:text="${order.orderAmount}"></span> / <span th:text="${order.discountAmount}"></span></dd>
+      <dt>应付/原实付（元）</dt><dd th:text="${order.payAmount}"></dd>
+      <dt>累计已退（元）</dt><dd th:text="${order.refundedAmount}"></dd>
+      <dt>预计量（仅供参考）</dt><dd th:text="${order.estVolume}"></dd>
+      <dt>加气员确认量</dt><dd th:text="${order.actualVolume == null ? '—' : order.actualVolume}"></dd>
+      <dt>当前预占</dt><dd th:text="${order.reservedQty}"></dd>
+      <dt>消耗 / 已分摊 / 待分摊</dt><dd><span th:text="${order.consumedQty == null ? '—' : order.consumedQty}"></span> / <span th:text="${order.allocatedQty == null ? '—' : order.allocatedQty}"></span> / <span th:text="${order.pendingQty == null ? '—' : order.pendingQty}"></span></dd>
+      <dt>记账版本</dt><dd th:text="${order.accountingVersion == null ? '未产生消耗' : order.accountingVersion == 1 ? '历史映射' : '完整消耗'}"></dd>
+      <dt>创建时间</dt><dd th:text="${order.createTime == null ? '—' : #dates.format(order.createTime,'yyyy-MM-dd HH:mm:ss')}"></dd>
+      <dt>支付时间</dt><dd th:text="${order.paidAt == null ? '—' : #dates.format(order.paidAt,'yyyy-MM-dd HH:mm:ss')}"></dd>
+      <dt>完成时间</dt><dd th:text="${order.completedAt == null ? '—' : #dates.format(order.completedAt,'yyyy-MM-dd HH:mm:ss')}"></dd>
+      <dt>核销员工 / 完成班次</dt><dd><span th:text="${order.redeemStaffName}"></span> / <span th:text="${order.completedShiftId}"></span></dd>
+      <dt>关闭时间 / 原因</dt><dd><span th:text="${order.closedAt == null ? '—' : #dates.format(order.closedAt,'yyyy-MM-dd HH:mm:ss')}"></span> / <span th:text="${order.closeReason}"></span></dd>
+    </dl>
+  </div></section>
+  <section class="ibox"><div class="ibox-content">
+    <h3>业务记录</h3>
+    <label for="record-kind">记录类型</label>
+    <select id="record-kind" class="form-control"><option value="PAYMENTS">付款记录（非渠道结算）</option><option value="REFUNDS">退款申请与结果</option><option value="VERIFICATIONS">核验与完成记录（不展示操作凭据）</option><option value="LOGS">订单状态日志</option><option value="ALLOCATIONS">库存分摊事件</option></select>
+    <p id="records-message" role="status">正在查询</p>
+    <div class="table-responsive"><table id="records-table" class="table table-striped"><thead></thead><tbody></tbody></table></div>
+    <button id="records-prev" class="btn btn-default" disabled>上一页</button> <button id="records-next" class="btn btn-default" disabled>下一页</button> <button id="records-refresh" class="btn btn-primary">刷新记录</button>
+    <p class="text-muted">每页20条。分摊是对原实际消耗的归属追溯，不再次扣库存；到货批次ID与源流水ID用于对账。退款PROCESSING/UNKNOWN均非成功，reviewRequired表示需人工核查。</p>
+  </div></section>
+</main>
+<th:block th:include="~{include :: footer}"/>
+<script type="module" th:src="@{/gas/order-records.js}"></script>
+</body></html>

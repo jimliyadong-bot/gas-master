@@ -87,9 +87,10 @@
 
     <update id="release">
         update gas_coupon
-        set status=case when expire_at&gt;sysdate() then 'UNUSED' else 'EXPIRED' end,
-            used_order_id=case when expire_at&gt;sysdate() then null else used_order_id end,
-            used_at=case when expire_at&gt;sysdate() then null else used_at end
+        <!-- NOW is statement-stable: all three expiry decisions must use the same instant. -->
+        set status=case when expire_at&gt;now() then 'UNUSED' else 'EXPIRED' end,
+            used_order_id=case when expire_at&gt;now() then null else used_order_id end,
+            used_at=case when expire_at&gt;now() then null else used_at end
         where coupon_id=#{couponId} and used_order_id=#{orderId} and status='USED'
     </update>
 

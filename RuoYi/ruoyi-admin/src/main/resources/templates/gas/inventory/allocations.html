@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org" xmlns:shiro="http://www.pollix.at/thymeleaf/shiro">
+<head><th:block th:include="include :: header('订单分摊追溯')" /></head>
+<body class="gray-bg">
+<div class="container-div"><div class="row">
+    <div class="col-sm-12"><div class="alert alert-info">
+        <p>订单：<strong th:text="${consumption.orderNo}"></strong>　站点：<span th:text="${consumption.stationName}"></span>　单位：<span th:text="${consumption.unit}"></span></p>
+        <p>完整实际消耗：<span th:text="${consumption.actualQty}"></span>　已分摊：<span th:text="${consumption.allocatedQty}"></span>　待分摊：<span th:text="${consumption.pendingQty}"></span></p>
+        <p>以下每行是一次分摊，不是新增消耗。原发生时间与后补时间分别保留；历史映射标识为 LEGACY。</p>
+    </div></div>
+    <div class="btn-group-sm" id="toolbar"><button type="button" class="btn btn-warning" th:if="${@gasStationAccess.allowed('gas:inventory:list','gas:inventory:query')}" th:attr="data-gas-export=|gas/inventory/trace/${consumption.orderId}/export|" data-export-name="分摊事件追溯">导出分摊事件</button></div>
+    <div class="col-sm-12 select-table table-striped"><table id="bootstrap-table"></table></div>
+</div></div>
+<th:block th:include="include :: footer" />
+<script th:src="@{/gas/management.js}"></script>
+<script th:inline="javascript">
+var orderId=[[${consumption.orderId}]];
+var prefix=ctx+'gas/inventory/trace/'+orderId;
+$(function(){$.table.init({url:prefix+'/allocations',exportUrl:prefix+'/export',modalName:'分摊事件',escape:true,sortName:'',columns:[
+    {field:'allocationId',title:'分摊ID'},{field:'receiptId',title:'到货ID'},
+    {field:'batchNo',title:'采购批次'},{field:'qty',title:'分摊量'},{field:'unit',title:'单位'},
+    {field:'allocationKind',title:'类型',formatter:function(v){return {INITIAL:'核销分摊',RECEIPT:'补货后补',ADJUST:'正调整后补',LEGACY:'历史映射'}[v]||'未知';}},
+    {field:'sourceLedgerId',title:'来源流水ID'},{field:'occurredAt',title:'原发生时间'},
+    {field:'allocatedAt',title:'分摊发生时间'},{field:'operator',title:'操作人'}
+]});});
+</script></body></html>

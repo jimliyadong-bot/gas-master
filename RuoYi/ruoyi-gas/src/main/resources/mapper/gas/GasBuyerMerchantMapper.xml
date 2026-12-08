@@ -48,6 +48,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where buyer_id = #{buyerId} and channel = 'LAKALA' limit 1
 	</select>
 
+	<select id="selectMerchantById" parameterType="Long" resultMap="GasBuyerMerchantResult">
+		<include refid="selectMerchantVo"/>
+		where merchant_id = #{merchantId}
+	</select>
+
 	<select id="checkMerchantNoUnique" parameterType="GasBuyerMerchant" resultMap="GasBuyerMerchantResult">
 		<include refid="selectMerchantVo"/>
 		where channel = #{channel} and merchant_no = #{merchantNo}

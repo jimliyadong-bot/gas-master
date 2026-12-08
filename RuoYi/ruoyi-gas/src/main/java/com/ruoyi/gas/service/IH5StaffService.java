@@ -12,7 +12,12 @@ public interface IH5StaffService
 
     Map<String, Object> inspectRedeemToken(H5User user, String token);
 
-    GasOrder redeem(H5User user, String token, Long shiftId, BigDecimal actualVolume);
+    Map<String, Object> recoverRedeemVerification(H5User user, String orderNo);
+
+    Map<String, Object> openRedeemVerifications(H5User user, int page);
+
+    /** Only a server-issued verification ID; the short-lived driver token cannot complete an order. */
+    GasOrder redeem(H5User user, String verificationId, Long shiftId, BigDecimal actualVolume);
 
     Map<String, Object> inspectMemberToken(H5User user, String token);
 

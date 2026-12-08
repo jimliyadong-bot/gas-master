@@ -1,73 +1,32 @@
 <template>
   <div class="app-page">
-    <van-nav-bar title="员工入口" left-arrow @click-left="$router.back()" />
-    <PageIntro icon="staff" tone="green" eyebrow="STAFF ACCESS" title="连接你的工作账号" description="加气员 / 站点管理员首次使用，请绑定后台账号。" />
-    <div class="staff-hint"><AppIcon name="shield" :size="18" /><span>绑定后，本微信将自动识别员工身份与所属站点。</span></div>
-    <van-form @submit="onSubmit">
-      <van-cell-group inset>
-        <van-field
-          v-model="loginName"
-          name="loginName"
-          label="账号"
-          placeholder="后台登录账号"
-          :rules="[{ required: true, message: '请输入账号' }]"
-        />
-        <van-field
-          v-model="password"
-          name="password"
-          label="密码"
-          type="password"
-          placeholder="后台登录密码"
-          :rules="[{ required: true, message: '请输入密码' }]"
-        />
-      </van-cell-group>
-      <div class="submit">
-        <van-button round block type="primary" native-type="submit" :loading="submitting">绑定</van-button>
-      </div>
-    </van-form>
+    <van-nav-bar title="工作身份" left-arrow @click-left="$router.back()" />
+    <PageIntro icon="staff" tone="green" eyebrow="WORK IDENTITY" title="查看你的工作身份" description="先验证手机号，再由后台管理员分配岗位和所属站点。" />
+    <van-cell-group v-if="auth.me" inset>
+      <van-cell title="H5用户编号" :value="String(auth.me.memberId || '')" />
+      <van-cell title="手机号" :value="auth.me.phone || '未验证'" />
+      <van-cell title="工作岗位" :value="roleText" />
+      <van-cell title="所属站点" :value="auth.me.stationName || '未分配'" />
+    </van-cell-group>
+    <div class="submit">
+      <van-button v-if="!auth.phoneBound" block round type="primary" @click="$router.push('/bind')">验证手机号</van-button>
+      <van-button v-else-if="auth.isStaff" block round type="primary" @click="$router.push('/staff')">进入员工工作台</van-button>
+      <van-button v-else-if="auth.isStationAdmin" block round type="primary" @click="$router.push('/manager')">进入站管工作台</van-button>
+      <p v-else role="status">手机号已验证。请将H5用户编号告知管理员，由管理员在后台分配工作身份。</p>
+      <van-button block plain round :loading="loading" @click="refresh">刷新身份</van-button>
+    </div>
   </div>
 </template>
-
 <script setup>
-import AppIcon from '../components/AppIcon.vue'
-import { onMounted, ref } from 'vue'
-import { showToast } from 'vant'
-import { useRouter } from 'vue-router'
-import { staffBind } from '../api/h5'
+import { computed, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { goAuth } from '../api/request'
-
-const router = useRouter()
 const auth = useAuthStore()
-const loginName = ref('')
-const password = ref('')
-const submitting = ref(false)
-
-async function onSubmit() {
-  submitting.value = true
-  try {
-    const res = await staffBind(loginName.value, password.value)
-    if (res.token) auth.setToken(res.token)
-    const roleText = res.role === 'STATION_ADMIN' ? '站点管理员' : '加气员'
-    showToast(`绑定成功（${roleText}）`)
-    router.replace('/index')
-  } catch (e) {
-    /* 错误提示由拦截器统一处理 */
-  } finally {
-    submitting.value = false
-  }
-}
-
-// 未授权直接进入本页：先授权再回来
-onMounted(() => {
-  if (!auth.loggedIn) {
-    goAuth('/staff/bind')
-  }
-})
+const loading = ref(false)
+const roleText = computed(() => ({ STAFF: '加气员', STATION_ADMIN: '站管' }[auth.me?.role] || '未分配工作岗位'))
+async function refresh() { loading.value = true; try { await auth.loadMe() } catch {} finally { loading.value = false } }
+onMounted(refresh)
 </script>
-
 <style scoped>
-.staff-hint { display: flex; align-items: flex-start; gap: 8px; margin: 0 16px 20px; padding: 12px 14px; color: #39735e; background: #eaf5ef; border-radius: 12px; font-size: 12px; line-height: 1.8; }
-.staff-hint svg { margin-top: 2px; }
-.submit { padding-top: 24px; }
+.submit { padding-top: 24px; display: grid; gap: 14px; }
+.submit p { line-height: 1.8; color: var(--muted); }
 </style>

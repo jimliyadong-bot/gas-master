@@ -13,7 +13,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import com.ruoyi.common.core.domain.entity.SysUser;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.common.utils.uuid.IdUtils;
@@ -41,6 +40,7 @@ import com.ruoyi.gas.service.IInventoryService;
 
 /** 加气员业务实现：订单行锁 + 班次行锁 + 动态码单次消费 + 库存事务 */
 @Service
+@Transactional(isolation=Isolation.READ_COMMITTED)
 public class H5StaffServiceImpl implements IH5StaffService
 {
     @Autowired
@@ -59,65 +59,140 @@ public class H5StaffServiceImpl implements IH5StaffService
     private GasInventoryLedgerMapper ledgerMapper;
     @Autowired
     private GasMemberMapper memberMapper;
+    @Autowired private com.ruoyi.gas.identity.H5IdentitySessions identities;
     @Autowired
     private GasStationMapper stationMapper;
     @Autowired
     private GasGunMapper gunMapper;
     @Autowired
     private GasGunPriceMapper priceMapper;
+    @Autowired
+    private com.ruoyi.gas.mapper.GasRedeemVerificationMapper verifications;
 
     @Override
     public Map<String, Object> workbench(H5User user)
     {
-        SysUser staff = shiftService.requireStaffUser(user);
+        H5User staff = shiftService.requireWorkUser(user, false);
         GasStation station = stationMapper.selectStationById(user.getStationId());
         GasShift active = shiftService.selectActiveByStation(user.getStationId());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("stationId", station.getStationId());
         result.put("stationName", station.getStationName());
-        result.put("staffName", displayName(staff));
+        result.put("staffName", staff.displayName());
         result.put("role", user.getRole());
         result.put("activeShift", active);
-        result.put("myShift", active != null && user.getUserId().equals(active.getUserId()));
+        result.put("myShift", active != null && user.owns(active));
         return result;
     }
 
     @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Map<String, Object> inspectRedeemToken(H5User user, String token)
     {
-        GasShift shift = requireCurrentOwnShift(user);
-        GasOrder order = orderFromRedeemToken(user, token, false);
-        return orderView(order, shift.getShiftId());
+        GasShift current = requireCurrentOwnShift(user);
+        GasShift shift = shiftService.requireOwnActiveShift(user, current.getShiftId());
+        String digest = redeemDigest(token);
+        var previous = verifications.byDigest(digest);
+        if (previous != null)
+        {
+            GasOrder order = orderMapper.selectOrderByIdForUpdate(previous.getOrderId());
+            var locked = verifications.lock(previous.getVerificationId());
+            requireVerification(user, shift, order, locked);
+            return verificationView(order, locked);
+        }
+        GasDynamicToken dynamicToken = validToken(token, GasDynamicToken.TYPE_REDEEM);
+        GasOrder order = orderMapper.selectOrderByIdForUpdate(dynamicToken.getRefId());
+        if (order == null || !GasOrder.STATUS_PAID.equals(order.getStatus()))
+            throw new ServiceException("订单不存在、未支付或已核销");
+        requireSameStation(user, order.getStationId());
+        // The order lock serializes same-code exchanges and new-code issuance.
+        previous = verifications.byDigest(digest);
+        if (previous != null)
+        {
+            requireVerification(user, shift, order, previous);
+            return verificationView(order, previous);
+        }
+        int minutes;
+        try { minutes = Integer.parseInt(configService.selectConfigValue("redeem.verification.minutes", "30")); }
+        catch (NumberFormatException e) { throw new ServiceException("核验有效期配置错误"); }
+        if (minutes < 1 || minutes > 120) throw new ServiceException("核验有效期须为1至120分钟");
+        if (tokenMapper.markUsed(dynamicToken.getTokenId()) != 1)
+            throw new ServiceException("动态码已失效，请让司机刷新后重扫");
+        verifications.invalidateOrder(order.getOrderId());
+        var context = new com.ruoyi.gas.domain.GasRedeemVerification();
+        context.setVerificationId(IdUtils.fastSimpleUUID());
+        context.setOrderId(order.getOrderId()); context.setStationId(order.getStationId());
+        context.setH5MemberId(user.getMemberId()); context.setH5BindingId(user.getBindingId()); context.setH5AuthVersion(user.getAuthVersion()); context.setShiftId(shift.getShiftId());
+        context.setTokenId(dynamicToken.getTokenId()); context.setTokenDigest(digest);
+        context.setStateLogId(verifications.logWatermark(order.getOrderId()));
+        context.setVerifiedAt(new Date());
+        context.setExpiresAt(new Date(context.getVerifiedAt().getTime() + minutes * 60_000L));
+        context.setVerificationStatus("ACTIVE");
+        if (verifications.insert(context) != 1) throw new ServiceException("核验记录写入失败");
+        insertLog(order.getOrderId(), "PAID", "PAID", "VERIFY", "STAFF",
+                user.operator(), "加气前核验；未执行实际消耗");
+        return verificationView(order, context);
     }
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public GasOrder redeem(H5User user, String token, Long shiftId, BigDecimal actualVolume)
+    public Map<String, Object> recoverRedeemVerification(H5User user, String orderNo)
+    {
+        GasShift current = requireCurrentOwnShift(user);
+        GasShift shift = shiftService.requireOwnActiveShift(user, current.getShiftId());
+        if (orderNo == null || orderNo.isBlank() || orderNo.length() > 64)
+            throw new ServiceException("缺少有效订单号");
+        GasOrder order = orderMapper.selectOrderByNoForUpdate(orderNo);
+        if (order == null) throw new ServiceException("订单不存在或无权访问");
+        requireSameStation(user, order.getStationId());
+        var context = verifications.latestH5(order.getOrderId(), user.getMemberId(), shift.getShiftId(), user.getBindingId(), user.getAuthVersion());
+        if (context == null) return null;
+        requireVerification(user, shift, order, context);
+        return verificationView(order, context);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Map<String,Object> openRedeemVerifications(H5User user, int page)
+    {
+        GasShift shift = requireCurrentOwnShift(user);
+        if (page < 1 || page > 10000) throw new ServiceException("核验记录页码无效");
+        var rows = verifications.openForH5Shift(user.getStationId(), user.getMemberId(), shift.getShiftId(), (page - 1) * 50, user.getBindingId(), user.getAuthVersion());
+        for (var row : rows) row.put("expiresAtMillis", ((Date)row.get("expiresAt")).getTime());
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("rows", rows.size() > 50 ? rows.subList(0, 50) : rows);
+        result.put("hasMore", rows.size() > 50); result.put("page", page);
+        return result; // Navigation hints only; recovery reauthorizes under shift/order locks.
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public GasOrder redeem(H5User user, String verificationId, Long shiftId, BigDecimal actualVolume)
     {
         GasShift shift = shiftService.requireOwnActiveShift(user, shiftId);
         requireActualVolume(actualVolume);
-        GasDynamicToken dynamicToken = validToken(token, GasDynamicToken.TYPE_REDEEM);
-        GasOrder order = orderMapper.selectOrderByIdForUpdate(dynamicToken.getRefId());
-        if (order == null || !GasOrder.STATUS_PAID.equals(order.getStatus()))
+        if (verificationId == null || !verificationId.matches("[0-9a-f]{32}"))
+            throw new ServiceException("请先扫码核验订单");
+        var hint = verifications.find(verificationId);
+        if (hint == null) throw new ServiceException("核验凭据不存在，请重新扫码");
+        GasOrder order = orderMapper.selectOrderByIdForUpdate(hint.getOrderId());
+        var context = verifications.lock(verificationId);
+        requireVerification(user, shift, order, context);
+        if ("COMPLETED".equals(context.getVerificationStatus()))
         {
-            throw new ServiceException("订单不存在或已核销");
+            if (context.getActualVolume().compareTo(actualVolume) != 0)
+                throw new ServiceException("该核验已按其他实际量完成，不可重复修改");
+            return orderMapper.selectOrderById(order.getOrderId());
         }
-        requireSameStation(user, order.getStationId());
-        if (ledgerMapper.countByOrder(order.getOrderId(), "RESERVE") <= 0)
-        {
-            throw new ServiceException("支付成功，库存预占正在确认，请稍后重试");
-        }
-        if (tokenMapper.markUsed(dynamicToken.getTokenId()) == 0)
-        {
-            throw new ServiceException("核销码已使用，请让司机刷新");
-        }
-        if (orderMapper.completeOrder(order.getOrderId(), actualVolume, shift.getShiftId(), user.getUserId()) == 0)
+        if (verifications.complete(verificationId, actualVolume) != 1)
+            throw new ServiceException("核验凭据已过期或失效，请重新扫码");
+        String operator = user.operator();
+        inventoryService.consume(order.getOrderId(), order.getStationId(), order.getGasType(),
+                actualVolume, order.getEstVolume(), operator);
+        if (orderMapper.completeH5Order(order.getOrderId(), actualVolume, shift.getShiftId(), user.getMemberId(), shift.getStaffName()) == 0)
         {
             throw new ServiceException("订单状态已变更，请勿重复核销");
         }
-        String operator = user.getUserId() + ":" + shift.getStaffName();
-        inventoryService.consume(order.getOrderId(), order.getStationId(), order.getGasType(),
-                actualVolume, order.getEstVolume(), operator);
         insertLog(order.getOrderId(), GasOrder.STATUS_PAID, GasOrder.STATUS_COMPLETED,
                 "REDEEM", "STAFF", operator, "实际加气量 " + actualVolume + " " + unit(order.getGasType()));
         return orderMapper.selectOrderById(order.getOrderId());
@@ -126,8 +201,8 @@ public class H5StaffServiceImpl implements IH5StaffService
     @Override
     public Map<String, Object> inspectMemberToken(H5User user, String token)
     {
+        GasMember member = consumerCode(token).member();
         GasShift shift = requireCurrentOwnShift(user);
-        GasMember member = memberFromToken(token);
         GasStation station = stationMapper.selectStationById(user.getStationId());
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("memberId", member.getMemberId());
@@ -143,10 +218,11 @@ public class H5StaffServiceImpl implements IH5StaffService
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public GasOrder createProxyOrder(H5User user, String token, Long shiftId, Long gunId, BigDecimal orderAmount)
     {
+        // Recipient first: admin binding takes the same member lock before checking unfinished orders.
+        ConsumerCode code = consumerCode(token);
         GasShift shift = shiftService.requireOwnActiveShift(user, shiftId);
-        GasDynamicToken dynamicToken = validToken(token, GasDynamicToken.TYPE_MEMBER);
-        GasMember member = memberMapper.selectMemberById(dynamicToken.getRefId());
-        requireActiveMember(member);
+        GasDynamicToken dynamicToken = code.token();
+        GasMember member = code.member();
         validateAmount(orderAmount);
 
         GasGun gun = gunMapper.selectGunById(gunId);
@@ -160,10 +236,8 @@ public class H5StaffServiceImpl implements IH5StaffService
         {
             throw new ServiceException("该枪未设置当前价格，暂不能下单");
         }
-        if (inventoryService.selectPoolByStationGas(station.getStationId(), gun.getGasType()) == null)
-        {
-            throw new ServiceException("该站点暂未开放销售（库存未初始化）");
-        }
+        BigDecimal estimatedQty = orderAmount.divide(price.getPrice(), 2, RoundingMode.HALF_UP);
+        inventoryService.checkOrderAvailable(station.getStationId(), gun.getGasType(), estimatedQty);
         if (tokenMapper.markUsed(dynamicToken.getTokenId()) == 0)
         {
             throw new ServiceException("会员码已使用，请让司机刷新");
@@ -183,34 +257,72 @@ public class H5StaffServiceImpl implements IH5StaffService
         order.setOrderAmount(orderAmount);
         order.setDiscountAmount(BigDecimal.ZERO);
         order.setPayAmount(orderAmount);
-        order.setEstVolume(orderAmount.divide(price.getPrice(), 2, RoundingMode.HALF_UP));
+        order.setEstVolume(estimatedQty);
         order.setExpireAt(plusMinutes(Integer.parseInt(configService.selectConfigValue("order.waitConfirm.minutes", "10"))));
         order.setCreatedShiftId(shift.getShiftId());
-        order.setProxyStaffId(user.getUserId());
+        order.setProxyH5MemberId(user.getMemberId());
+        order.setProxyH5Name(shift.getStaffName());
         orderMapper.insertOrder(order);
         insertLog(order.getOrderId(), null, GasOrder.STATUS_WAIT_CONFIRM, "CREATE_PROXY",
-                "STAFF", user.getUserId() + ":" + shift.getStaffName(), "会员码代下单，等待司机确认");
+                "STAFF", user.operator(), "会员码代下单，等待司机确认");
         return order;
     }
 
-    private GasOrder orderFromRedeemToken(H5User user, String token, boolean forUpdate)
+    private String redeemDigest(String token)
     {
-        GasDynamicToken dynamicToken = validToken(token, GasDynamicToken.TYPE_REDEEM);
-        GasOrder order = forUpdate ? orderMapper.selectOrderByIdForUpdate(dynamicToken.getRefId())
-                : orderMapper.selectOrderById(dynamicToken.getRefId());
-        if (order == null || !GasOrder.STATUS_PAID.equals(order.getStatus()))
-        {
-            throw new ServiceException("订单不存在、未支付或已核销");
-        }
-        requireSameStation(user, order.getStationId());
-        return order;
+        if (token == null || !token.matches("[0-9a-f]{32}")) throw new ServiceException("动态码格式不正确");
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("REDEEM:" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException("SHA256 unavailable", e); }
     }
 
-    private GasMember memberFromToken(String token)
+    private void requireVerification(H5User user, GasShift shift, GasOrder order,
+            com.ruoyi.gas.domain.GasRedeemVerification context)
     {
-        GasMember member = memberMapper.selectMemberById(validToken(token, GasDynamicToken.TYPE_MEMBER).getRefId());
+        if (order == null || context == null || !user.getStationId().equals(order.getStationId())
+                || !order.getOrderId().equals(context.getOrderId())
+                || !user.getStationId().equals(context.getStationId())
+                || !user.getMemberId().equals(context.getH5MemberId())
+                || !user.getBindingId().equals(context.getH5BindingId()) || !user.getAuthVersion().equals(context.getH5AuthVersion()) || !shift.getShiftId().equals(context.getShiftId()))
+            throw new ServiceException("核验凭据不存在或不属于本站本人当班");
+        if ("COMPLETED".equals(context.getVerificationStatus()) && "COMPLETED".equals(order.getStatus())
+                && user.getMemberId().equals(order.getRedeemH5MemberId()) && shift.getShiftId().equals(order.getCompletedShiftId())
+                && context.getActualVolume() != null && order.getActualVolume() != null
+                && context.getActualVolume().compareTo(order.getActualVolume()) == 0)
+            return; // Read-only receipt retry, never another inventory write.
+        if (!"ACTIVE".equals(context.getVerificationStatus()) || !"PAID".equals(order.getStatus())
+                || !context.getExpiresAt().after(new Date())
+                || verifications.invalidatingTransitions(order.getOrderId(), context.getStateLogId()) > 0)
+            throw new ServiceException("核验凭据已过期或失效，请重新扫码");
+    }
+
+    private Map<String,Object> verificationView(GasOrder order, com.ruoyi.gas.domain.GasRedeemVerification context)
+    {
+        // The FOR UPDATE statement intentionally locks only gas_order. Hydrate display fields
+        // separately after authorization; do not expand the locking query to station/member rows.
+        GasOrder display = orderMapper.selectOrderById(order.getOrderId());
+        if (display == null) throw new ServiceException("订单展示信息不可用");
+        Map<String,Object> result = orderView(display, context.getShiftId());
+        result.put("verificationId", context.getVerificationId());
+        result.put("verificationStatus", context.getVerificationStatus());
+        result.put("verifiedAt", context.getVerifiedAt()); result.put("expiresAt", context.getExpiresAt());
+        result.put("expiresAtMillis", context.getExpiresAt().getTime());
+        result.put("actualVolume", context.getActualVolume());
+        return result;
+    }
+
+    private record ConsumerCode(GasDynamicToken token, GasMember member) { }
+    private ConsumerCode consumerCode(String token)
+    {
+        GasDynamicToken hint = validToken(token, GasDynamicToken.TYPE_MEMBER);
+        identities.lockConsumer(hint.getRefId());
+        // The code may have been revoked while waiting for the recipient lock.
+        GasDynamicToken current = tokenMapper.selectValidByTokenForUpdate(token.trim(), GasDynamicToken.TYPE_MEMBER, new Date());
+        if (current == null) throw new ServiceException("会员码已失效，请让用户重新展示");
+        GasMember member = memberMapper.selectMemberById(current.getRefId());
         requireActiveMember(member);
-        return member;
+        return new ConsumerCode(current, member);
     }
 
     private GasDynamicToken validToken(String token, String type)
@@ -229,9 +341,9 @@ public class H5StaffServiceImpl implements IH5StaffService
 
     private GasShift requireCurrentOwnShift(H5User user)
     {
-        shiftService.requireStaffUser(user);
+        shiftService.requireWorkUser(user, false);
         GasShift active = shiftService.selectActiveByStation(user.getStationId());
-        if (active == null || !user.getUserId().equals(active.getUserId()))
+        if (active == null || !user.owns(active))
         {
             throw new ServiceException("请先开始当班；如他人当班需先完成交班");
         }
@@ -248,7 +360,7 @@ public class H5StaffServiceImpl implements IH5StaffService
 
     private void requireActiveMember(GasMember member)
     {
-        if (member == null || !"0".equals(member.getStatus()) || StringUtils.isEmpty(member.getPhone()))
+        if (member == null || !"0".equals(member.getStatus()) || (StringUtils.isEmpty(member.getPhone()) || member.getPhoneBoundAt()==null))
         {
             throw new ServiceException("会员不存在、未绑手机号或已停用");
         }
@@ -320,6 +432,10 @@ public class H5StaffServiceImpl implements IH5StaffService
         {
             throw new ServiceException("实际加气量最多保留两位小数");
         }
+        if (actualVolume.compareTo(new BigDecimal("999999999999.99")) > 0)
+        {
+            throw new ServiceException("实际加气量超出可记录范围");
+        }
     }
 
     private void insertLog(Long orderId, String from, String to, String action, String type, String operator, String reason)
@@ -332,7 +448,7 @@ public class H5StaffServiceImpl implements IH5StaffService
         entry.setOperatorType(type);
         entry.setOperator(operator);
         entry.setReason(reason);
-        orderLogMapper.insertLog(entry);
+        if (orderLogMapper.insertLog(entry) != 1) throw new ServiceException("订单日志写入失败");
     }
 
     private static String maskPhone(String phone)
@@ -347,11 +463,6 @@ public class H5StaffServiceImpl implements IH5StaffService
     private static String unit(String gasType)
     {
         return "CNG".equals(gasType) ? "m³" : "kg";
-    }
-
-    private static String displayName(SysUser user)
-    {
-        return StringUtils.isNotEmpty(user.getUserName()) ? user.getUserName() : user.getLoginName();
     }
 
     private static String generateOrderNo()

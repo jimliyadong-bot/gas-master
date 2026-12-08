@@ -20,6 +20,9 @@ public interface GasBuyerMerchantMapper
      */
     public GasBuyerMerchant selectMerchantByBuyerId(Long buyerId);
 
+    /** Original transaction routing, never substitute the buyer's current merchant. */
+    public GasBuyerMerchant selectMerchantById(Long merchantId);
+
     /**
      * 校验商户号唯一（同通道）
      */

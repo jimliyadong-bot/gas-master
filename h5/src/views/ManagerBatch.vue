@@ -52,6 +52,7 @@ import { showToast } from 'vant'
 import { confirmDialog } from '../api/request'
 import { stationProfile, stationBatch, stationReceipts, receiveStationBatch } from '../api/station'
 import { createStationIdentity } from '../utils/station-identity'
+import { workIdentityKey, assertNoPriorWorkDraft } from '../utils/work-identity'
 import { createStationDraft, localDateTime, positiveDecimal, quantityUnits, remainingQuantity, formatQuantity } from '../utils/station-draft'
 const batchId = String(useRoute().params.batchId)
 const batch = ref(null), inventory = ref(null), receipts = ref([]), total = ref(0), page = ref(1)
@@ -106,7 +107,9 @@ async function initialize() {
     if (!await refresh()) throw new Error('批次加载失败或无权访问，请重试')
     if (!alive || identity !== session) return
     session.assertCurrent()
-    draft = createStationDraft(`gas:station-receipt:${me.userId}:${me.stationId}:${batchId}`, fields.value, window.sessionStorage)
+    const draftKey = `gas:station-receipt:${workIdentityKey(me)}:${batchId}`
+    assertNoPriorWorkDraft(window.sessionStorage, 'gas:station-receipt:', draftKey, me.memberId)
+    draft = createStationDraft(draftKey, fields.value, window.sessionStorage)
     const saved = draft.read()
     if (saved) { fields.value = saved.fields; pending.value = saved.pending }
     ready.value = true

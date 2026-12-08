@@ -159,6 +159,7 @@ class GasStationRefillUnitTest
         verify(h.poolMapper).addTotalIn(71L, new BigDecimal("40"));
         verify(h.receiptMapper).insertReceipt(input);
         verify(h.ledgerMapper).insertLedger(argThat(l -> "IN".equals(l.getBizType()) && l.getQty().compareTo(new BigDecimal("40")) == 0));
+        verify(h.accounting).allocateAfterSupply(71L,81L,"unit");
     }
 
     @Test void sharedReceiveRejectsOverQuotaBeforeAnyBalanceWrite()
@@ -287,14 +288,29 @@ class GasStationRefillUnitTest
         receipt.setQty(new BigDecimal(qty)); receipt.setReceivedAt(new Date()); receipt.setCreateBy("unit");
         return receipt;
     }
+    @Test void inactiveAccountingRejectsReceiveBeforeAnyBusinessAccess()
+    {
+        InventoryHarness h=inventoryHarness("0");
+        doThrow(new ServiceException("inactive")).when(h.gate).requireActive();
+        assertThrows(ServiceException.class,()->h.service.receive(incoming("10")));
+        verifyNoInteractions(batches,h.poolMapper,h.receiptMapper,h.ledgerMapper,h.accounting);
+    }
     private record InventoryHarness(InventoryServiceImpl service, GasInventoryPoolMapper poolMapper,
-            GasPurchaseReceiptMapper receiptMapper, GasInventoryLedgerMapper ledgerMapper) { }
+            GasPurchaseReceiptMapper receiptMapper, GasInventoryLedgerMapper ledgerMapper,
+            InventoryAccountingV2Service accounting,InventoryAccountingGate gate) { }
     private InventoryHarness inventoryHarness(String received)
     {
         InventoryServiceImpl core = new InventoryServiceImpl();
         GasInventoryPoolMapper pools = mock(GasInventoryPoolMapper.class);
         GasPurchaseReceiptMapper rs = mock(GasPurchaseReceiptMapper.class);
         GasInventoryLedgerMapper ledger = mock(GasInventoryLedgerMapper.class);
+        InventoryAccountingGate gate=mock(InventoryAccountingGate.class);
+        InventoryAccountingV2Service accounting=mock(InventoryAccountingV2Service.class);
+        ReflectionTestUtils.setField(core,"accountingGate",gate);
+        ReflectionTestUtils.setField(core,"accountingV2",accounting);
+        ReflectionTestUtils.setField(core,"accountingMapper",mock(GasInventoryAccountingMapper.class));
+        ReflectionTestUtils.setField(core,"remindService",mock(IGasRemindService.class));
+        when(ledger.insertLedger(any())).thenAnswer(call->{GasInventoryLedger row=call.getArgument(0);row.setLedgerId(81L);return 1;});
         ReflectionTestUtils.setField(core, "batchMapper", batches); ReflectionTestUtils.setField(core, "poolMapper", pools);
         ReflectionTestUtils.setField(core, "receiptMapper", rs); ReflectionTestUtils.setField(core, "ledgerMapper", ledger);
         when(batches.selectBatchByIdForUpdate(51L)).thenReturn(batch(31L));
@@ -302,6 +318,6 @@ class GasStationRefillUnitTest
         when(pools.selectPoolForUpdate(31L, "CNG")).thenReturn(pool);
         when(rs.sumReceivedQtyForUpdate(51L)).thenReturn(new BigDecimal(received));
         when(rs.insertReceipt(any())).thenAnswer(call -> { ((GasPurchaseReceipt) call.getArgument(0)).setReceiptId(61L); return 1; });
-        return new InventoryHarness(core, pools, rs, ledger);
+        return new InventoryHarness(core, pools, rs, ledger,accounting,gate);
     }
 }

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.gas.mapper.GasInventoryTraceMapper">
+    <resultMap id="Consumption" type="com.ruoyi.gas.domain.GasConsumptionTrace">
+        <id property="orderId" column="order_id"/>
+        <result property="orderNo" column="order_no"/>
+        <result property="stationId" column="station_id"/>
+        <result property="stationName" column="station_name"/>
+        <result property="gasType" column="gas_type"/>
+        <result property="unit" column="unit"/>
+        <result property="accountingVersion" column="accounting_version"/>
+        <result property="actualQty" column="actual_qty"/>
+        <result property="allocatedQty" column="allocated_qty"/>
+        <result property="pendingQty" column="pending_qty"/>
+        <result property="occurredAt" column="occurred_at"/>
+        <result property="totalLedgerId" column="total_ledger_id"/>
+    </resultMap>
+    <resultMap id="Allocation" type="com.ruoyi.gas.domain.GasAllocationTrace">
+        <id property="allocationId" column="allocation_id"/>
+        <result property="orderId" column="order_id"/>
+        <result property="receiptId" column="receipt_id"/>
+        <result property="batchNo" column="batch_no"/>
+        <result property="qty" column="qty"/>
+        <result property="unit" column="unit"/>
+        <result property="allocationKind" column="allocation_kind"/>
+        <result property="sourceLedgerId" column="source_ledger_id"/>
+        <result property="occurredAt" column="occurred_at"/>
+        <result property="allocatedAt" column="allocated_at"/>
+        <result property="operator" column="operator"/>
+    </resultMap>
+    <select id="selectConsumptions" resultMap="Consumption">
+        select c.order_id, o.order_no, p.station_id, s.station_name, p.gas_type,
+               case p.gas_type when 'CNG' then 'm³' when 'LNG' then 'kg' end as unit,
+               c.accounting_version, c.actual_qty, c.pending_qty,
+               (select coalesce(sum(a.qty),0) from gas_inventory_allocation a where a.order_id=c.order_id) as allocated_qty,
+               c.occurred_at, c.total_ledger_id
+        from gas_inventory_consumption c
+        join gas_inventory_pool p on p.pool_id=c.pool_id
+        join gas_station s on s.station_id=p.station_id
+        join gas_order o on o.order_id=c.order_id
+        <where>
+            <if test="scopeStationId != null">and p.station_id=#{scopeStationId}</if>
+            <if test="stationId != null">and p.station_id=#{stationId}</if>
+            <if test="orderId != null">and c.order_id=#{orderId}</if>
+            <if test="orderNo != null and orderNo != ''">and o.order_no=#{orderNo}</if>
+            <if test="gasType != null and gasType != ''">and p.gas_type=#{gasType}</if>
+            <if test="accountingVersion != null">and c.accounting_version=#{accountingVersion}</if>
+            <if test="pendingOnly != null and pendingOnly">and c.pending_qty&gt;0</if>
+            <if test="beginDate != null">and c.occurred_at&gt;=#{beginDate}</if>
+            <if test="endDate != null">and c.occurred_at&lt;date_add(#{endDate},interval 1 day)</if>
+        </where>
+        order by c.occurred_at desc,c.order_id desc
+    </select>
+    <select id="selectAllocations" resultMap="Allocation">
+        select a.allocation_id,a.order_id,a.receipt_id,b.batch_no,a.qty,
+               case p.gas_type when 'CNG' then 'm³' when 'LNG' then 'kg' end as unit,
+               a.allocation_kind,a.source_ledger_id,c.occurred_at,a.allocated_at,a.operator
+        from gas_inventory_allocation a
+        join gas_inventory_consumption c on c.order_id=a.order_id and c.pool_id=a.pool_id
+        join gas_inventory_pool p on p.pool_id=a.pool_id
+        join gas_purchase_receipt r on r.receipt_id=a.receipt_id
+        join gas_purchase_batch b on b.batch_id=r.batch_id
+        where a.order_id=#{orderId}
+        <if test="stationId != null">and p.station_id=#{stationId}</if>
+        order by a.allocated_at,a.allocation_id
+    </select>
+</mapper>

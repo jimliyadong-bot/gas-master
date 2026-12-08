@@ -1,9 +1,89 @@
+# Dependencies and generated build output
 node_modules/
 dist/
 target/
+.vite/
+.cache/
+*.class
+*.tsbuildinfo
+
+# Local IDE metadata
 .idea/
+.vscode/
+*.iml
+*.iws
+*.ipr
+
+# Logs, process files and JVM diagnostics
+logs/
 *.log
-/.playwright-mcp/
+*.pid
+*.pid.lock
+*.hprof
+*.jfr
+hs_err_pid*
+replay_pid*
+
+# Browser/test output (keep test source files)
+.playwright-mcp/
+.playwright/
+playwright-report/
+test-results/
+coverage/
+.nyc_output/
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Local configuration and private runtime data; examples stay versioned
 .env
 .env.*
 !.env.example
+!.env.*.example
+*.private.*
+*.local.properties
+application-local.yml
+application-local.yaml
+application-local.properties
+/private/
+/runtime/
+/backups/
+uploadPath/
+
+# OS/editor temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+
+# Excluded from submission by project preference
+/.github/
+/deploy/
+/design/
+/start-clis-here.bat
+*.sql
+/sql/
+*.md
+*.doc
+*.docx
+*.pdf
+docs/
+doc/
+
+# Python test scripts (other Python source files remain eligible)
+test_*.py
+*_test.py
+conftest.py
+**/tests/**/*.py
+**/test/**/*.py

@@ -42,7 +42,7 @@ public class GasInventoryPool extends BaseEntity
     private BigDecimal reserved;
 
     /** 累计实扣 */
-    @Excel(name = "累计实扣")
+    @Excel(name = "完整实际消耗")
     private BigDecimal consumed;
 
     /** 累计调整（可负） */

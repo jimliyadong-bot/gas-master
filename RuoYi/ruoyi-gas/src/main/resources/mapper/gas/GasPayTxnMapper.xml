@@ -8,6 +8,10 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<id     property="txnId"          column="txn_id"           />
 		<result property="orderId"        column="order_id"         />
 		<result property="merchantId"     column="merchant_id"      />
+		<result property="merchantNoSnapshot" column="merchant_no_snapshot" />
+		<result property="merchantChannelSnapshot" column="merchant_channel_snapshot" />
+		<result property="currencySnapshot" column="currency_snapshot" />
+		<result property="gatewayModeSnapshot" column="gateway_mode_snapshot" />
 		<result property="outTradeNo"     column="out_trade_no"     />
 		<result property="channelTradeNo" column="channel_trade_no" />
 		<result property="payChannel"     column="pay_channel"      />
@@ -21,7 +25,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<select id="selectByOutTradeNo" parameterType="String" resultMap="GasPayTxnResult">
 		select t.txn_id, t.order_id, t.merchant_id, t.out_trade_no, t.channel_trade_no, t.pay_channel,
-		       t.amount, t.status, t.paid_at, t.raw_notify, t.create_time, o.order_no
+		       t.amount, t.status, t.paid_at, t.raw_notify, t.create_time, o.order_no,
+		       t.merchant_no_snapshot, t.merchant_channel_snapshot, t.currency_snapshot, t.gateway_mode_snapshot
 		from gas_pay_txn t
 		left join gas_order o on t.order_id = o.order_id
 		where t.out_trade_no = #{outTradeNo}
@@ -29,7 +34,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<select id="selectPayingByOrderId" parameterType="Long" resultMap="GasPayTxnResult">
 		select txn_id, order_id, merchant_id, out_trade_no, channel_trade_no, pay_channel,
-		       amount, status, paid_at, raw_notify, create_time
+		       amount, status, paid_at, raw_notify, create_time,
+		       merchant_no_snapshot, merchant_channel_snapshot, currency_snapshot, gateway_mode_snapshot
 		from gas_pay_txn
 		where order_id = #{orderId} and status = 'PAYING'
 		order by txn_id desc
@@ -39,7 +45,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<select id="selectTxnsByOrderId" parameterType="Long" resultMap="GasPayTxnResult">
 		select txn_id, order_id, merchant_id, out_trade_no, channel_trade_no, pay_channel,
-		       amount, status, paid_at, raw_notify, create_time
+		       amount, status, paid_at, raw_notify, create_time,
+		       merchant_no_snapshot, merchant_channel_snapshot, currency_snapshot, gateway_mode_snapshot
 		from gas_pay_txn
 		where order_id = #{orderId}
 		order by txn_id
@@ -62,9 +69,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<insert id="insertTxn" parameterType="GasPayTxn" useGeneratedKeys="true" keyProperty="txnId">
 		insert into gas_pay_txn(
-			order_id, merchant_id, out_trade_no, amount, status, create_time
+			order_id, merchant_id, out_trade_no, amount, status, create_time,
+			merchant_no_snapshot, merchant_channel_snapshot, currency_snapshot, gateway_mode_snapshot
 		)values(
-			#{orderId}, #{merchantId}, #{outTradeNo}, #{amount}, 'PAYING', sysdate()
+			#{orderId}, #{merchantId}, #{outTradeNo}, #{amount}, 'PAYING', sysdate(),
+			#{merchantNoSnapshot}, #{merchantChannelSnapshot}, #{currencySnapshot}, #{gatewayModeSnapshot}
 		)
 	</insert>
 

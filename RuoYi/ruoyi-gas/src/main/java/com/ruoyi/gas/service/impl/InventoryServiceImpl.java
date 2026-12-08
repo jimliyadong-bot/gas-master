@@ -21,6 +21,10 @@ import com.ruoyi.gas.mapper.GasInventoryPoolMapper;
 import com.ruoyi.gas.mapper.GasPurchaseBatchMapper;
 import com.ruoyi.gas.mapper.GasPurchaseReceiptMapper;
 import com.ruoyi.gas.service.IGasRemindService;
+import com.ruoyi.gas.service.InventoryAccountingGate;
+import com.ruoyi.gas.mapper.GasInventoryAccountingMapper;
+import com.ruoyi.gas.mapper.GasOrderMapper;
+import com.ruoyi.gas.domain.GasOrder;
 import com.ruoyi.gas.service.IInventoryService;
 
 /**
@@ -51,10 +55,17 @@ public class InventoryServiceImpl implements IInventoryService
     @Autowired
     private IGasRemindService remindService;
 
+    @Autowired private InventoryAccountingGate accountingGate;
+    @Autowired private InventoryAccountingV2Service accountingV2;
+    @Autowired private InventoryReservationV2Service reservationV2;
+    @Autowired private GasInventoryAccountingMapper accountingMapper;
+    @Autowired private GasOrderMapper orderMapper;
+
     @Override
     @Transactional
     public GasPurchaseReceipt receive(GasPurchaseReceipt receipt)
     {
+        accountingGate.requireActive();
         requirePositiveQty(receipt.getQty(), "到货数量");
         GasPurchaseBatch batch = batchMapper.selectBatchByIdForUpdate(receipt.getBatchId());
         if (StringUtils.isNull(batch))
@@ -68,6 +79,7 @@ public class InventoryServiceImpl implements IInventoryService
         if (receipt.getReceivedAt() == null) { throw new ServiceException("到货时间不能为空"); }
         // 锁顺序：采购批次 → 库存池 → 到货记录，与核销的池→到货顺序一致。
         GasInventoryPool pool = lockOrCreatePool(batch.getStationId(), batch.getGasType(), batch.getBuyerId());
+        accountingMapper.lockPending(pool.getPoolId());
         // 方案A：累计到货毛量不能超过采购量；销售消耗／调整不恢复到货额度。
         // 当前读避免事务先前查询产生的RR旧快照漏掉刚提交的另一笔到货。
         BigDecimal received = receiptMapper.sumReceivedQtyForUpdate(receipt.getBatchId());
@@ -77,107 +89,55 @@ public class InventoryServiceImpl implements IInventoryService
         }
         receiptMapper.insertReceipt(receipt);
         poolMapper.addTotalIn(pool.getPoolId(), receipt.getQty());
-        insertLedger(pool.getPoolId(), receipt.getReceiptId(), 0L, LEDGER_IN, receipt.getQty(), null, receipt.getCreateBy());
+        Long source = insertLedger(pool.getPoolId(), receipt.getReceiptId(), 0L, LEDGER_IN, receipt.getQty(), null, receipt.getCreateBy());
+        accountingV2.allocateAfterSupply(pool.getPoolId(), source, safeOperator(receipt.getCreateBy()));
+        scheduleReminders(batch.getStationId(), batch.getGasType(), "补货");
         return receipt;
     }
 
     @Override
     @Transactional
+    public void checkOrderAvailable(Long stationId, String gasType, BigDecimal estimatedQty)
+    {
+        accountingGate.requireActive();
+        requirePositiveQty(estimatedQty, "预计气量");
+        // 当前读避开下单事务先前查询形成的RR快照；只锁到创建事务结束，不占用库存。
+        GasInventoryPool pool = poolMapper.selectPoolForUpdate(stationId, gasType);
+        if (pool == null)
+        {
+            throw new ServiceException("该站点暂未开放销售（库存未初始化）");
+        }
+        checkAvailable(pool, estimatedQty);
+    }
+
+    @Override
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void reserve(Long orderId, Long stationId, String gasType, BigDecimal qty, String operator)
     {
+        accountingGate.requireActive();
         requirePositiveQty(qty, "预占数量");
-        GasInventoryPool pool = requirePoolForUpdate(stationId, gasType);
-        // 幂等：支付回调重放时直接视为成功
-        if (ledgerMapper.countByOrder(orderId, LEDGER_RESERVE) > 0)
-        {
-            return;
-        }
-        try
-        {
-            // 先写幂等流水，唯一键冲突时不得再改池，保证池始终能由流水重算
-            insertLedger(pool.getPoolId(), 0L, orderId, LEDGER_RESERVE, qty, null, operator);
-        }
-        catch (DuplicateKeyException e)
-        {
-            return;
-        }
-        // 保供原则：支付成功订单必须预占，可用量允许压负，由运营补货消化
-        poolMapper.addReserved(pool.getPoolId(), qty);
+        GasOrder order = requireOrderScope(orderId, stationId, gasType);
+        if (order.getEstVolume().compareTo(qty) != 0) throw new ServiceException("预占量必须等于订单原价预计量");
+        reservationV2.recoverInTransaction(orderId);
     }
 
     @Override
     @Transactional
     public void release(Long orderId, Long stationId, String gasType, BigDecimal qty, String operator)
     {
-        requirePositiveQty(qty, "释放数量");
-        GasInventoryPool pool = requirePoolForUpdate(stationId, gasType);
-        if (ledgerMapper.countByOrder(orderId, LEDGER_RELEASE) > 0)
-        {
-            return;
-        }
-        // 订单维度校验：有效预占 = RESERVE - RELEASE - CONSUME，防止误释放其他订单的预占
-        BigDecimal orderReserved = ledgerMapper.sumOrderReserved(orderId, pool.getPoolId());
-        if (orderReserved.compareTo(qty) < 0)
-        {
-            throw new ServiceException(String.format("该订单有效预占(%s)不足以释放(%s)", orderReserved, qty));
-        }
-        try
-        {
-            insertLedger(pool.getPoolId(), 0L, orderId, LEDGER_RELEASE, qty, null, operator);
-        }
-        catch (DuplicateKeyException e)
-        {
-            return;
-        }
-        poolMapper.addReserved(pool.getPoolId(), qty.negate());
+        accountingGate.requireActive();
+        requireOrderScope(orderId, stationId, gasType);
+        accountingV2.release(orderId, qty, safeOperator(operator));
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public void consume(Long orderId, Long stationId, String gasType, BigDecimal actualQty, BigDecimal reservedQty, String operator)
     {
-        requirePositiveQty(actualQty, "实际加气量");
-        GasInventoryPool pool = requirePoolForUpdate(stationId, gasType);
-        if (ledgerMapper.countByOrder(orderId, LEDGER_CONSUME) > 0)
-        {
-            throw new ServiceException("订单已核销，请勿重复操作");
-        }
-        // 预占量只能由本订单流水计算，绝不信任调用方传值
-        BigDecimal reservedQtySafe = ledgerMapper.sumOrderReserved(orderId, pool.getPoolId()).max(BigDecimal.ZERO);
-        // 超出自身预占的部分需要池可用量支持
-        BigDecimal extra = actualQty.subtract(reservedQtySafe);
-        if (extra.compareTo(BigDecimal.ZERO) > 0)
-        {
-            checkAvailable(pool, extra);
-        }
-
-        // 先进先出：锁定有余量的到货批次，按 received_at, receipt_id 依次扣减
-        List<GasPurchaseReceipt> fifo = receiptMapper.selectFifoForUpdate(stationId, gasType);
-        BigDecimal need = actualQty;
-        for (GasPurchaseReceipt r : fifo)
-        {
-            if (need.compareTo(BigDecimal.ZERO) <= 0)
-            {
-                break;
-            }
-            BigDecimal take = r.getRemain().min(need);
-            receiptMapper.addConsumed(r.getReceiptId(), take);
-            insertLedger(pool.getPoolId(), r.getReceiptId(), orderId, LEDGER_CONSUME, take, null, operator);
-            need = need.subtract(take);
-        }
-        if (need.compareTo(BigDecimal.ZERO) > 0)
-        {
-            throw new ServiceException("到货批次余量不足，无法核销");
-        }
-
-        poolMapper.addConsumed(pool.getPoolId(), actualQty);
-        poolMapper.addReserved(pool.getPoolId(), reservedQtySafe.negate());
-        // 剩余预占随核销释放（实际量小于预占量时）
-        BigDecimal rest = reservedQtySafe.subtract(actualQty);
-        if (rest.compareTo(BigDecimal.ZERO) > 0)
-        {
-            insertLedger(pool.getPoolId(), 0L, orderId, LEDGER_RELEASE, rest, null, operator);
-        }
+        accountingGate.requireActive();
+        requireOrderScope(orderId, stationId, gasType);
+        reservationV2.recoverInTransaction(orderId);
+        accountingV2.consume(orderId, actualQty, safeOperator(operator));
         scheduleReminders(stationId, gasType, "核销");
     }
 
@@ -185,15 +145,18 @@ public class InventoryServiceImpl implements IInventoryService
     @Transactional
     public void adjust(Long stationId, String gasType, Long receiptId, BigDecimal qty, String reason, String operator)
     {
+        accountingGate.requireActive();
         if (StringUtils.isNull(qty) || qty.compareTo(BigDecimal.ZERO) == 0)
         {
             throw new ServiceException("调整数量不能为0");
         }
-        if (StringUtils.isEmpty(reason))
+        if (reason == null || reason.trim().isEmpty() || reason.length() > 255)
         {
-            throw new ServiceException("调整原因不能为空");
+            throw new ServiceException("调整原因必填，且不能超过255字");
         }
+        reason = reason.trim();
         GasInventoryPool pool = requirePoolForUpdate(stationId, gasType);
+        accountingMapper.lockPending(pool.getPoolId());
         GasPurchaseReceipt receipt = receiptMapper.selectReceiptByIdForUpdate(receiptId);
         if (StringUtils.isNull(receipt) || receipt.getStationId().longValue() != stationId.longValue()
                 || !gasType.equals(receipt.getGasType()))
@@ -210,13 +173,15 @@ public class InventoryServiceImpl implements IInventoryService
             throw new ServiceException(String.format("调整量(%s)不能超过批次剩余量(%s)", qty, receipt.getRemain()));
         }
         BigDecimal physicalAfter = pool.getTotalIn().add(pool.getAdjusted()).add(qty).subtract(pool.getConsumed());
-        if (physicalAfter.compareTo(BigDecimal.ZERO) < 0 || physicalAfter.compareTo(pool.getReserved()) < 0)
+        // 盘盈允许逐步改善缺口；只有负调整必须维持余额非负并覆盖有效预占。
+        if (qty.signum() < 0 && (physicalAfter.compareTo(BigDecimal.ZERO) < 0 || physicalAfter.compareTo(pool.getReserved()) < 0))
         {
             throw new ServiceException("调整后实物库存不能为负，且必须覆盖已支付订单的有效预占");
         }
         receiptMapper.addAdjusted(receiptId, qty);
         poolMapper.addAdjusted(pool.getPoolId(), qty);
-        insertLedger(pool.getPoolId(), receiptId, 0L, LEDGER_ADJUST, qty, reason, operator);
+        Long source = insertLedger(pool.getPoolId(), receiptId, 0L, LEDGER_ADJUST, qty, reason, operator);
+        if (qty.signum() > 0) accountingV2.allocateAfterSupply(pool.getPoolId(), source, safeOperator(operator));
         scheduleReminders(stationId, gasType, "调整");
     }
 
@@ -245,9 +210,10 @@ public class InventoryServiceImpl implements IInventoryService
     @Override
     public int updateAlertThreshold(Long poolId, BigDecimal threshold)
     {
-        if (StringUtils.isNotNull(threshold) && threshold.compareTo(BigDecimal.ZERO) < 0)
+        if (threshold != null && (threshold.signum() < 0 || threshold.stripTrailingZeros().scale() > 2
+                || threshold.compareTo(new BigDecimal("999999999999.99")) > 0))
         {
-            throw new ServiceException("预警值不能为负数");
+            throw new ServiceException("预警值须为非负数，最多12位整数2位小数；留空关闭");
         }
         return poolMapper.updateAlert(poolId, threshold);
     }
@@ -371,7 +337,17 @@ public class InventoryServiceImpl implements IInventoryService
         }
     }
 
-    private void insertLedger(Long poolId, Long receiptId, Long orderId, String bizType, BigDecimal qty, String reason, String operator)
+    private GasOrder requireOrderScope(Long orderId, Long stationId, String gasType)
+    {
+        GasOrder order = orderMapper.selectOrderByIdForUpdate(orderId);
+        if (order == null || !java.util.Objects.equals(order.getStationId(), stationId) || !java.util.Objects.equals(order.getGasType(), gasType))
+            throw new ServiceException("订单与库存站点气种不一致");
+        return order;
+    }
+
+    private String safeOperator(String operator) { return StringUtils.isEmpty(operator) ? "system" : operator; }
+
+    private Long insertLedger(Long poolId, Long receiptId, Long orderId, String bizType, BigDecimal qty, String reason, String operator)
     {
         GasInventoryLedger ledger = new GasInventoryLedger();
         ledger.setPoolId(poolId);
@@ -381,6 +357,7 @@ public class InventoryServiceImpl implements IInventoryService
         ledger.setQty(qty);
         ledger.setReason(reason);
         ledger.setOperator(StringUtils.isEmpty(operator) ? "system" : operator);
-        ledgerMapper.insertLedger(ledger);
+        if (ledgerMapper.insertLedger(ledger) != 1 || ledger.getLedgerId() == null) throw new ServiceException("库存流水写入失败");
+        return ledger.getLedgerId();
     }
 }

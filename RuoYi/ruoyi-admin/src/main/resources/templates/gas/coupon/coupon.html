@@ -21,7 +21,7 @@ var grantFlag = [[${@permission.hasPermi('gas:coupon:grant')}]];
 var prefix = ctx + 'gas/coupon';
 $(function() {
     $.table.init({
-        url: prefix + '/list', createUrl: prefix + '/add', modalName: '优惠券模板', id: 'templateId',
+        url: prefix + '/list', createUrl: prefix + '/add', modalName: '优惠券模板', uniqueId: 'templateId',
         columns: [
             { checkbox: true },
             { field: 'templateId', title: '模板ID' },

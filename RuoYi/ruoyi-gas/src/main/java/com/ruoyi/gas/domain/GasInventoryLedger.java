@@ -25,14 +25,14 @@ public class GasInventoryLedger extends BaseEntity
     /** 库存池ID */
     private Long poolId;
 
-    /** 到货ID（IN/CONSUME/ADJUST 填；RESERVE/RELEASE 为0） */
+    /** 到货ID（IN/旧CONSUME/ADJUST填；预占和完整消耗事件为0，分摊另表追溯） */
     private Long receiptId;
 
     /** 订单ID（非订单流水为0） */
     private Long orderId;
 
-    /** 类型（IN/RESERVE/RELEASE/CONSUME/ADJUST） */
-    @Excel(name = "类型", readConverterExp = "IN=入库,RESERVE=预占,RELEASE=释放,CONSUME=实扣,ADJUST=调整")
+    /** 保留旧CONSUME；V2完整消耗与预占结束独立记账。 */
+    @Excel(name = "类型", readConverterExp = "IN=入库,RESERVE=预占,RELEASE=释放,CONSUME=历史实扣,CONSUME_TOTAL=完整消耗,RESERVE_END=核销结束预占,ADJUST=调整")
     private String bizType;
 
     /** 数量（ADJUST 可负） */

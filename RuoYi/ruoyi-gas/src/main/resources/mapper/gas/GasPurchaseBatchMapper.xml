@@ -29,6 +29,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="buyerName"     column="buyer_name"     />
 		<result property="receivedQty"   column="received_qty"   />
 		<result property="paidAmount"    column="paid_amount"    />
+        <result property="unpaidAmount" column="unpaid_amount"/>
 	</resultMap>
 
 	<sql id="selectBatchVo">
@@ -37,7 +38,8 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
                b.create_by, b.create_time, b.update_by, b.update_time, b.remark,
                s.station_code, s.station_name, bu.buyer_name,
                (select ifnull(sum(r.qty), 0) from gas_purchase_receipt r where r.batch_id = b.batch_id) as received_qty,
-               (select ifnull(sum(p.amount), 0) from gas_purchase_payment p where p.batch_id = b.batch_id) as paid_amount
+               (select ifnull(sum(p.amount), 0) from gas_purchase_payment p where p.batch_id = b.batch_id) as paid_amount,
+               b.amount - (select ifnull(sum(p.amount), 0) from gas_purchase_payment p where p.batch_id = b.batch_id) as unpaid_amount
         from gas_purchase_batch b
         left join gas_station s on b.station_id = s.station_id
         left join gas_buyer bu on b.buyer_id = bu.buyer_id
@@ -49,13 +51,15 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		       b.create_by, b.create_time, b.update_by, b.update_time, b.remark,
 		       s.station_code, s.station_name, bu.buyer_name,
 		       ifnull(r.received_qty, 0) as received_qty,
-		       ifnull(p.paid_amount, 0) as paid_amount
+		       ifnull(p.paid_amount, 0) as paid_amount,
+               b.amount - ifnull(p.paid_amount, 0) as unpaid_amount
 		from gas_purchase_batch b
 		left join gas_station s on b.station_id = s.station_id
 		left join gas_buyer bu on b.buyer_id = bu.buyer_id
 		left join (select batch_id, sum(qty) as received_qty from gas_purchase_receipt group by batch_id) r on r.batch_id = b.batch_id
 		left join (select batch_id, sum(amount) as paid_amount from gas_purchase_payment group by batch_id) p on p.batch_id = b.batch_id
 		<where>
+            <if test="params.m5StationScope != null">AND b.station_id = #{params.m5StationScope}</if>
 			<if test="batchNo != null and batchNo != ''">
 				AND b.batch_no like concat('%', #{batchNo}, '%')
 			</if>
@@ -78,7 +82,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND b.purchase_date &gt;= #{params.beginDate}
 			</if>
 			<if test="params.endDate != null and params.endDate != ''">
-				AND b.purchase_date &lt;= #{params.endDate}
+				AND b.purchase_date &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)
 			</if>
 		</where>
 		order by b.purchase_date desc, b.batch_id desc

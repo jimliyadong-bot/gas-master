@@ -41,7 +41,8 @@ import com.ruoyi.gas.service.IInventoryService;
 /** 阶段6集成测试：连真实 MySQL，逐用例事务回滚 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "spring.quartz.auto-startup=false", "gas.h5.mock-mode=true" })
-class GasStaffServiceTest
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="GAS_ALLOW_DB_TESTS",matches="true")
+class GasStaffServiceTest extends M2LocalAccountingTestSupport
 {
     @Autowired private IGasShiftService shiftService;
     @Autowired private IH5StaffService staffService;
@@ -58,7 +59,7 @@ class GasStaffServiceTest
 
     /** 用例1：同站唯一当班；管理员强制交班必须有原因；停用账号实时拒绝 */
     @Test
-    @Transactional
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     void testShiftOwnershipAndForceEnd()
     {
         Fixture f = fixture("JUNIT6-S1");
@@ -87,7 +88,7 @@ class GasStaffServiceTest
 
     /** 用例2：会员码代下单→司机确认→支付预占→核销FIFO→班次汇总；重复核销拒绝 */
     @Test
-    @Transactional
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     void testProxyPayRedeemAndShiftSummary() throws Exception
     {
         Fixture f = fixture("JUNIT6-S2");
@@ -107,13 +108,20 @@ class GasStaffServiceTest
         assertEquals(1, countLedger(order.getOrderId(), "RESERVE"));
 
         GasDynamicToken redeemCode = orderService.redeemToken(member, order.getOrderNo());
-        GasOrder completed = staffService.redeem(staff, redeemCode.getToken(), shift.getShiftId(), new BigDecimal("11.66"));
+        String verificationId=(String)staffService.inspectRedeemToken(staff,redeemCode.getToken()).get("verificationId");
+        GasOrder completed = staffService.redeem(staff, verificationId, shift.getShiftId(), new BigDecimal("11.66"));
         assertEquals(GasOrder.STATUS_COMPLETED, completed.getStatus());
         assertEquals(new BigDecimal("11.66"), completed.getActualVolume());
-        assertEquals(1, countLedger(order.getOrderId(), "CONSUME"));
+        assertEquals(0, countLedger(order.getOrderId(), "CONSUME"));
+        assertEquals(1, countLedger(order.getOrderId(), "CONSUME_TOTAL"));
+        assertEquals(1, countLedger(order.getOrderId(), "RESERVE_END"));
+        assertEquals(new BigDecimal("11.66"),jdbcTemplate.queryForObject("select actual_qty from gas_inventory_consumption where order_id=?",BigDecimal.class,order.getOrderId()));
+        assertEquals(new BigDecimal("0.00"),jdbcTemplate.queryForObject("select pending_qty from gas_inventory_consumption where order_id=?",BigDecimal.class,order.getOrderId()));
         assertEquals(0, inventoryService.selectPoolByStationGas(f.stationId, "CNG").getReserved().compareTo(BigDecimal.ZERO));
+        assertEquals(completed.getOrderId(),staffService.redeem(staff, verificationId, shift.getShiftId(), new BigDecimal("11.66")).getOrderId());
+        assertEquals(1,countLedger(order.getOrderId(),"CONSUME_TOTAL"),"same verified completion retry has no second debit");
         assertThrows(ServiceException.class,
-                () -> staffService.redeem(staff, redeemCode.getToken(), shift.getShiftId(), new BigDecimal("11.66")));
+                () -> staffService.redeem(staff, redeemCode.getToken(), shift.getShiftId(), new BigDecimal("11.66")),"raw short code cannot bypass M3");
 
         GasShift ended = shiftService.endShift(staff, shift.getShiftId());
         assertEquals(1, ended.getProxyCount());
@@ -124,7 +132,7 @@ class GasStaffServiceTest
 
     /** 用例3：司机拒绝和待确认超时都关闭，且不产生预占 */
     @Test
-    @Transactional
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     void testProxyRejectAndConfirmTimeout()
     {
         Fixture f = fixture("JUNIT6-S3");
@@ -150,7 +158,7 @@ class GasStaffServiceTest
 
     /** 用例4：跨站核销拒绝；交班后旧班次核销拒绝 */
     @Test
-    @Transactional
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     void testCrossStationAndChangedShiftRejected() throws Exception
     {
         Fixture first = fixture("JUNIT6-S4A");
@@ -158,21 +166,22 @@ class GasStaffServiceTest
         H5User member = member(first.memberId);
         GasOrder paid = paidSelfOrder(member, first.gunId);
         GasDynamicToken code = orderService.redeemToken(member, paid.getOrderNo());
+        H5User oldStaff = staff(first, first.staffAId, "JUNIT6-F");
+        GasShift oldShift = shiftService.startShift(oldStaff);
+        String verificationId=(String)staffService.inspectRedeemToken(oldStaff,code.getToken()).get("verificationId");
 
         H5User otherStaff = staff(second, second.staffAId, "JUNIT6-E");
         GasShift otherShift = shiftService.startShift(otherStaff);
         ServiceException cross = assertThrows(ServiceException.class,
-                () -> staffService.redeem(otherStaff, code.getToken(), otherShift.getShiftId(), new BigDecimal("1.00")));
-        assertTrue(cross.getMessage().contains("跨站"));
+                () -> staffService.redeem(otherStaff, verificationId, otherShift.getShiftId(), new BigDecimal("1.00")));
+        assertTrue(cross.getMessage().contains("本站"));
         assertEquals(GasOrder.STATUS_PAID, orderMapper.selectOrderById(paid.getOrderId()).getStatus());
 
-        H5User oldStaff = staff(first, first.staffAId, "JUNIT6-F");
-        GasShift oldShift = shiftService.startShift(oldStaff);
         shiftService.endShift(oldStaff, oldShift.getShiftId());
         H5User newStaff = staff(first, first.staffBId, "JUNIT6-G");
         shiftService.startShift(newStaff);
         ServiceException changed = assertThrows(ServiceException.class,
-                () -> staffService.redeem(oldStaff, code.getToken(), oldShift.getShiftId(), new BigDecimal("1.00")));
+                () -> staffService.redeem(oldStaff, verificationId, oldShift.getShiftId(), new BigDecimal("1.00")));
         assertTrue(changed.getMessage().contains("班次已变更"));
     }
 
@@ -187,8 +196,10 @@ class GasStaffServiceTest
     {
         orderService.pay(member, order.getOrderNo());
         GasPayTxn txn = txnMapper.selectPayingByOrderId(order.getOrderId());
-        orderService.handleNotify(txn.getMerchantId(), txn.getOutTradeNo(), "JUNIT6-" + txn.getTxnId(),
-                "WECHAT", txn.getAmount().toPlainString(), "{}");
+        assertEquals("success",orderService.handleNotify(txn.getMerchantId(), txn.getOutTradeNo(), "JUNIT6-" + txn.getTxnId(),
+                "WECHAT", txn.getAmount().toPlainString(), "{}"));
+        // Outer rollback transaction has not committed. Real after-commit recovery is covered separately.
+        reservationRecovery.recoverInTransaction(order.getOrderId());
     }
 
     private int countLedger(Long orderId, String type)
@@ -250,13 +261,12 @@ class GasStaffServiceTest
         price.setEffectiveFrom(DateUtils.addMinutes(DateUtils.getNowDate(), -1));
         priceMapper.insertPrice(price);
 
-        jdbcTemplate.update("insert into gas_inventory_pool (station_id,buyer_id,gas_type,total_in,adjusted,consumed,reserved,alert_threshold) values (?,?,'CNG',100,0,0,0,0)",
-                f.stationId, f.buyerId);
         jdbcTemplate.update("insert into gas_purchase_batch (batch_no,station_id,buyer_id,gas_type,qty,unit_price,amount,purchase_date,pay_status,invoice_status,create_by,create_time) values (?,?,?,'CNG',100,3,300,curdate(),'UNPAID','UNINVOICED','junit6',sysdate())",
                 "B-" + code, f.stationId, f.buyerId);
         Long batchId = jdbcTemplate.queryForObject("select last_insert_id()", Long.class);
-        jdbcTemplate.update("insert into gas_purchase_receipt (batch_id,buyer_id,station_id,gas_type,qty,consumed,adjusted,received_at,create_by,create_time) values (?,?,?,'CNG',100,0,0,sysdate(),'junit6',sysdate())",
-                batchId, f.buyerId, f.stationId);
+        GasPurchaseReceipt receipt=new GasPurchaseReceipt();receipt.setBatchId(batchId);receipt.setQty(new BigDecimal("100"));
+        receipt.setReceivedAt(DateUtils.getNowDate());receipt.setCreateBy("junit6");
+        inventoryService.receive(receipt); // real pool, receipt and IN ledger, rolled back with this fixture
 
         GasMember member = new GasMember();
         member.setOpenid("JUNIT6-MEMBER-" + code);

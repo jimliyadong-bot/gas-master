@@ -8,16 +8,18 @@
       </section>
       <van-cell-group inset title="账号与服务">
         <van-cell title="身份" :value="roleText" />
-        <van-cell v-if="auth.isMember" title="手机号" :value="auth.me.phone || '未绑定'" is-link
+        <van-cell title="H5用户编号" :value="String(auth.me.memberId || '')" />
+        <van-cell title="工作身份" is-link @click="$router.push('/staff/bind')" />
+        <van-cell title="手机号" :value="auth.me.phone || '未绑定'" is-link
                   @click="!auth.phoneBound && $router.push('/bind')" />
-        <van-cell v-if="auth.me.stationId" title="所属站点" :value="`站点 #${auth.me.stationId}`" />
+        <van-cell v-if="auth.me.stationId" title="所属站点" :value="auth.me.stationName || `站点 #${auth.me.stationId}`" />
         <van-cell v-if="auth.isStationAdmin" icon="shop-o" title="本站采购与补货" is-link @click="$router.push('/manager')" />
         <van-cell v-if="auth.isMember" icon="qr" title="会员码" is-link @click="$router.push('/member-token')" />
         <van-cell v-if="auth.isMember" icon="orders-o" title="我的订单" is-link @click="$router.push('/orders')" />
         <van-cell v-if="auth.isMember" icon="coupon-o" title="优惠券" is-link @click="$router.push('/coupons')" />
       </van-cell-group>
       <div class="actions">
-        <van-button v-if="auth.isMember && !auth.phoneBound" block round type="primary" @click="$router.push('/bind')">
+        <van-button v-if="!auth.phoneBound" block round type="primary" @click="$router.push('/bind')">
           绑定手机号
         </van-button>
         <van-button block round plain hairline type="danger" @click="onLogout">退出登录</van-button>

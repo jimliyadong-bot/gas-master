@@ -1,6 +1,7 @@
 package com.ruoyi.web.controller.gas;
 
 import java.util.List;
+import jakarta.servlet.http.HttpServletResponse;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Controller;
@@ -26,11 +27,14 @@ public class GasRemindController extends BaseController
 
     @Autowired
     private IGasRemindService remindService;
+    @Autowired
+    private GasStationAccess stationAccess;
 
     @RequiresPermissions("gas:remind:list")
     @GetMapping()
     public String remind()
     {
+        stationAccess.scopedStationId("gas:remind:list");
         return prefix + "/remind";
     }
 
@@ -39,8 +43,17 @@ public class GasRemindController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasRemind remind)
     {
-        startPage();
+        stationAccess.scope(remind, "gas:remind:list");
+        GasManagementSupport.page();
         List<GasRemind> list = remindService.selectRemindList(remind);
         return getDataTable(list);
+    }
+
+    @RequiresPermissions("gas:remind:export")
+    @PostMapping("/export")
+    public void export(GasRemind remind, HttpServletResponse response)
+    {
+        stationAccess.scope(remind, "gas:remind:list", "gas:remind:export");
+        GasManagementSupport.export(response, GasRemind.class, () -> remindService.selectRemindList(remind), "提醒记录(非送达回执)");
     }
 }

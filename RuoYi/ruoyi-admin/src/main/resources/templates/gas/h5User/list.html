@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org" xmlns:shiro="http://www.pollix.at/thymeleaf/shiro">
+<head>
+  <th:block th:include="~{include :: header('H5用户管理')}" />
+  <link rel="stylesheet" th:href="@{/gas/h5-users.css}" />
+</head>
+<body class="gray-bg">
+<main id="h5-users" class="container-div" th:attr="data-admin-id=${identityAdminId},data-base=@{/gas/h5User}">
+<div class="row">
+  <div class="col-sm-12 search-collapse">
+    <form id="search"><div class="select-list"><ul>
+      <li><label for="filter-phone">手机号：</label><input id="filter-phone" name="phone" maxlength="11" placeholder="请输入完整手机号" autocomplete="off" /></li>
+      <li><label for="filter-role">岗位：</label><select id="filter-role" name="role"><option value="">全部</option><option value="MEMBER">普通用户</option><option value="STAFF">加气员</option><option value="STATION_ADMIN">站管</option></select></li>
+      <li><label for="filter-status">状态：</label><select id="filter-status" name="status"><option value="">全部</option><option value="0">正常</option><option value="1">停用</option></select></li>
+      <li><label for="filter-station">站点编号：</label><input id="filter-station" name="stationId" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="请输入站点编号" /></li>
+      <li class="search-actions"><button type="submit" class="btn btn-primary btn-rounded btn-sm"><i class="fa fa-search" aria-hidden="true"></i> 查询</button> <button type="reset" class="btn btn-warning btn-rounded btn-sm"><i class="fa fa-refresh" aria-hidden="true"></i> 重置</button></li>
+    </ul></div></form>
+  </div>
+  <section class="col-sm-12 select-table h5-list-card" aria-label="H5用户列表">
+    <div class="h5-list-heading"><h2>H5用户管理</h2><span class="text-muted">先验证手机号，再分配站点和岗位；每人一个站点、一个岗位。</span></div>
+    <div class="table-responsive"><table class="table table-bordered table-striped table-hover h5-user-table">
+      <thead><tr><th>用户ID</th><th>昵称</th><th>手机号</th><th>手机验证</th><th>岗位</th><th>所属站点</th><th>账号状态</th><th>注册时间</th><th class="text-center">操作</th></tr></thead><tbody id="users"></tbody>
+    </table></div>
+    <div class="h5-list-footer"><p id="message" class="text-muted" role="status" aria-live="polite">正在加载…</p><div class="h5-pagination"><span id="pagination"></span><div class="btn-group"><button type="button" id="prev" class="btn btn-default btn-sm">上一页</button><button type="button" id="next" class="btn btn-default btn-sm">下一页</button></div></div></div>
+  </section>
+  <section id="detail" class="col-sm-12 select-table h5-detail-card" hidden shiro:hasPermission="gas:h5User:query">
+    <div class="h5-detail-heading"><h3><i class="fa fa-user-o" aria-hidden="true"></i> 用户详情与身份管理</h3></div><div class="h5-detail-body">
+      <div class="h5-user-summary"><p id="summary"></p><p id="business" class="text-muted"></p></div>
+      <p class="h5-help"><i class="fa fa-info-circle" aria-hidden="true"></i> 分配工作身份前须处理完本人未结消费订单；普通换岗、调站或解除前须先交班；紧急停用会立即撤销会话，未结束班次须由有权限人员处理。启用后需重新登录。</p>
+      <form id="change" class="h5-change-form">
+        <fieldset id="change-fields">
+          <div class="h5-form-row"><label for="action">操作类型</label><select id="action" class="form-control">
+            <option value="">请选择操作</option>
+            <option value="BIND" shiro:hasPermission="gas:h5User:bind">分配工作身份</option>
+            <option value="REBIND" shiro:hasPermission="gas:h5User:bind">更换岗位或站点</option>
+            <option value="UNBIND" shiro:hasPermission="gas:h5User:unbind">解除工作身份</option>
+            <option value="DISABLE" shiro:hasPermission="gas:h5User:status">停用H5账号</option>
+            <option value="ENABLE" shiro:hasPermission="gas:h5User:status">启用H5账号</option>
+          </select></div>
+          <div id="binding-fields" hidden>
+            <div class="h5-form-row"><label for="work-role">工作岗位</label><select id="work-role" class="form-control"><option value="STAFF">加气员</option><option value="STATION_ADMIN">站管</option></select></div>
+            <div class="h5-form-row"><label for="station">所属站点</label><select id="station" class="form-control"><option value="">请选择站点</option></select></div>
+          </div>
+          <div class="h5-form-row"><label for="reason">操作原因 <span class="text-danger">*</span></label><input id="reason" class="form-control" maxlength="255" required autocomplete="off" placeholder="请填写分配、变更或停用的原因"></div>
+          <div class="h5-form-actions"><button class="btn btn-primary btn-sm" type="submit"><i class="fa fa-check" aria-hidden="true"></i> 确认操作</button><span class="text-muted">提交前将再次确认操作内容</span></div>
+        </fieldset>
+      </form>
+      <div class="h5-audit-heading"><h4>身份变更历史</h4><button id="audit" class="btn btn-default btn-sm" type="button" shiro:hasPermission="gas:h5User:audit"><i class="fa fa-history" aria-hidden="true"></i> 查看身份历史</button></div>
+      <div class="table-responsive"><table id="history" class="table table-bordered table-striped h5-history-table"><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>变更前</th><th>变更后</th><th>原因</th></tr></thead><tbody></tbody></table></div>
+      <button id="audit-more" class="btn btn-default btn-sm" type="button" hidden>更多历史</button>
+    </div>
+  </section>
+  <section id="pending" class="col-sm-12 alert alert-warning h5-pending" hidden>
+    <p>上次提交结果待确认。请使用原请求核对，核对完成前不可发起其他变更。</p>
+    <p id="pending-summary"></p><button id="retry" type="button" class="btn btn-warning">核对原请求</button>
+  </section>
+</div>
+</main>
+<th:block th:include="~{include :: footer}" />
+<script type="module" th:src="@{/gas/h5-users.js}"></script>
+</body>
+</html>

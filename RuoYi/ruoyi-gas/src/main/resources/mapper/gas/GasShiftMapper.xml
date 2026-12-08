@@ -5,6 +5,9 @@
         <id property="shiftId" column="shift_id"/>
         <result property="stationId" column="station_id"/>
         <result property="userId" column="user_id"/>
+        <result property="h5MemberId" column="h5_member_id"/>
+        <result property="h5BindingId" column="h5_binding_id"/>
+        <result property="h5AuthVersion" column="h5_auth_version"/>
         <result property="staffName" column="staff_name"/>
         <result property="startedAt" column="started_at"/>
         <result property="endedAt" column="ended_at"/>
@@ -20,7 +23,7 @@
     </resultMap>
 
     <sql id="columns">
-        s.shift_id, s.station_id, s.user_id, s.staff_name, s.started_at, s.ended_at,
+        s.shift_id, s.station_id, s.user_id, s.h5_member_id, s.h5_binding_id, s.h5_auth_version, s.staff_name, s.started_at, s.ended_at,
         s.active_flag, s.ended_by, s.end_reason, s.proxy_count, s.redeem_count,
         s.cng_volume, s.lng_volume, s.pay_amount, st.station_name
     </sql>
@@ -32,7 +35,7 @@
     </select>
 
     <select id="selectShiftByIdForUpdate" resultMap="GasShiftResult">
-        select shift_id, station_id, user_id, staff_name, started_at, ended_at, active_flag,
+        select shift_id, station_id, user_id, h5_member_id, h5_binding_id, h5_auth_version, staff_name, started_at, ended_at, active_flag,
                ended_by, end_reason, proxy_count, redeem_count, cng_volume, lng_volume, pay_amount
         from gas_shift where shift_id = #{shiftId} for update
     </select>
@@ -44,7 +47,7 @@
     </select>
 
     <select id="selectActiveByStationForUpdate" resultMap="GasShiftResult">
-        select shift_id, station_id, user_id, staff_name, started_at, ended_at, active_flag,
+        select shift_id, station_id, user_id, h5_member_id, h5_binding_id, h5_auth_version, staff_name, started_at, ended_at, active_flag,
                ended_by, end_reason, proxy_count, redeem_count, cng_volume, lng_volume, pay_amount
         from gas_shift where station_id = #{stationId} and active_flag = 1 limit 1 for update
     </select>
@@ -55,10 +58,17 @@
         where s.user_id = #{userId} and s.active_flag = 1 limit 1
     </select>
 
+    <select id="selectActiveByH5Member" resultMap="GasShiftResult">
+        select <include refid="columns"/> from gas_shift s
+        left join gas_station st on st.station_id=s.station_id
+        where s.h5_member_id=#{memberId} and s.active_flag=1 limit 1
+    </select>
+
     <select id="selectShiftList" resultMap="GasShiftResult">
         select <include refid="columns"/> from gas_shift s
         left join gas_station st on s.station_id = st.station_id
         <where>
+            <if test="params.m5StationScope != null">and s.station_id = #{params.m5StationScope}</if>
             <if test="stationId != null and stationId != 0">and s.station_id = #{stationId}</if>
             <if test="userId != null and userId != 0">and s.user_id = #{userId}</if>
             <if test="shiftStatus == 'ACTIVE'">and s.active_flag = 1</if>
@@ -81,8 +91,8 @@
     </select>
 
     <insert id="insertShift" useGeneratedKeys="true" keyProperty="shiftId">
-        insert into gas_shift (station_id, user_id, staff_name, started_at, active_flag)
-        values (#{stationId}, #{userId}, #{staffName}, sysdate(), 1)
+        insert into gas_shift (station_id, user_id, h5_member_id, h5_binding_id, h5_auth_version, staff_name, started_at, active_flag)
+        values (#{stationId}, #{userId}, #{h5MemberId}, #{h5BindingId}, #{h5AuthVersion}, #{staffName}, sysdate(), 1)
     </insert>
 
     <update id="endShift">

@@ -82,6 +82,9 @@ public class GasDynamicToken
         this.token = token;
     }
 
+    /** Epoch milliseconds avoid browser locale/timezone ambiguity. */
+    public Long getExpireAtMillis() { return expireAt == null ? null : expireAt.getTime(); }
+
     public Date getExpireAt()
     {
         return expireAt;

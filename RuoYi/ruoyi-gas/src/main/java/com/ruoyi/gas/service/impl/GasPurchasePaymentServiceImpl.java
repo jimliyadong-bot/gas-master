@@ -42,6 +42,10 @@ public class GasPurchasePaymentServiceImpl implements IGasPurchasePaymentService
         {
             throw new ServiceException("付款金额必须大于0且最多保留两位小数");
         }
+        if (payment.getPayMethod() == null || !java.util.Set.of("BANK", "ACCEPTANCE", "CASH", "OTHER").contains(payment.getPayMethod()))
+        {
+            throw new ServiceException("付款登记方式不支持");
+        }
         // 先锁批次再登记：同批次并发付款串行化，并避免 RR 旧快照漏算已提交付款
         GasPurchaseBatch batch = batchMapper.selectBatchByIdForUpdate(payment.getBatchId());
         if (StringUtils.isNull(batch))

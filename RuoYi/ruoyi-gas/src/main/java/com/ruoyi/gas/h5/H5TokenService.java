@@ -41,9 +41,37 @@ public class H5TokenService
     private volatile Algorithm algorithm;
     private volatile long expireMillis = -1;
 
+    /** Independent V1 token namespace. U3 wires this only after all business actors are compatible. */
+    public String issueIdentity(com.ruoyi.gas.identity.H5Identity.Principal principal)
+    {
+        if (principal == null || principal.memberId() <= 0 || principal.version() <= 0)
+            throw new JWTVerificationException("H5 identity missing");
+        return JWT.create().withIssuer("gas-h5-identity-v1")
+                .withSubject(Long.toString(principal.memberId())).withClaim("av", principal.version())
+                .withClaim("identity_schema", 1).withIssuedAt(new Date())
+                .withExpiresAt(new Date(System.currentTimeMillis() + expireMillis())).sign(algorithm());
+    }
+
+    public record IdentityClaims(long memberId, long version) { }
+
+    /** Contains no role, station, openid or backend uid; live authorization is mandatory afterwards. */
+    public IdentityClaims verifyIdentityClaims(String token)
+    {
+        DecodedJWT jwt = JWT.require(algorithm()).withIssuer("gas-h5-identity-v1")
+                .withClaim("identity_schema", 1).build().verify(token);
+        Long version = jwt.getClaim("av").asLong();
+        String subject = jwt.getSubject();
+        if (version == null || version <= 0 || subject == null || !subject.matches("[1-9][0-9]{0,18}")
+                || jwt.getExpiresAt() == null || jwt.getIssuedAt() == null)
+            throw new JWTVerificationException("H5 identity claims invalid");
+        try { return new IdentityClaims(Long.parseLong(subject), version); }
+        catch (NumberFormatException invalid) { throw new JWTVerificationException("H5 identity subject invalid"); }
+    }
+
     /** 签发：会员或员工身份 */
     public String issue(H5User user)
     {
+        if(user.isIdentityV1())return issueIdentity(new com.ruoyi.gas.identity.H5Identity.Principal(user.getMemberId(),user.getAuthVersion(),user.getBindingId(),user.getStationId(),user.getRole(),user.isPhoneBound(),user.getNickname()));
         return JWT.create()
                 .withIssuer("gas-h5")
                 .withSubject(user.getOpenid())

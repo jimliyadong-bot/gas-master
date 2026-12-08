@@ -34,6 +34,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<select id="selectLedgerList" parameterType="GasInventoryLedger" resultMap="GasInventoryLedgerResult">
 		<include refid="selectLedgerVo"/>
 		<where>
+            <if test="params.m5StationScope != null">AND p.station_id = #{params.m5StationScope}</if>
 			<if test="poolId != null and poolId != 0">
 				AND l.pool_id = #{poolId}
 			</if>
@@ -59,7 +60,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND l.create_time &gt;= #{params.beginDate}
 			</if>
 			<if test="params.endDate != null and params.endDate != ''">
-				AND l.create_time &lt;= #{params.endDate}
+				AND l.create_time &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)
 			</if>
 		</where>
 		order by l.create_time desc, l.ledger_id desc
@@ -81,16 +82,32 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		for update
 	</select>
 
-	<!-- 订单在当前池的有效预占：禁止跨站/跨气种挪用 -->
-	<select id="sumOrderReserved" resultType="java.math.BigDecimal">
-		select ifnull(sum(case biz_type when 'RESERVE' then qty when 'RELEASE' then -qty when 'CONSUME' then -qty else 0 end), 0)
-		from gas_inventory_ledger where order_id = #{orderId} and pool_id = #{poolId}
-		for update
+	<!-- V1 CONSUME与结束本单全部预占同事务落地，实际量不能用于冲减预占。
+	     V2用RESERVE_END明确结束；限定本订单本池，不跨站/气种挪用。 -->
+	<select id="readOrderReservationBalance" resultType="java.math.BigDecimal">
+		select case when sum(case when l.biz_type='CONSUME' then 1 else 0 end)>0 then
+		    case when max(o.status)='COMPLETED' and coalesce(max(c.accounting_version),1)=1
+		        and max(o.station_id)=max(p.station_id) and max(o.gas_type)=max(p.gas_type) and max(o.buyer_id)=max(p.buyer_id)
+		        and sum(case when l.biz_type in ('CONSUME_TOTAL','RESERVE_END') then 1 else 0 end)=0
+		        and sum(case when l.biz_type='CONSUME' then l.qty else 0 end)=max(o.actual_volume)
+		        and (max(c.actual_qty) is null or max(c.actual_qty)=max(o.actual_volume))
+		        and (max(c.pool_id) is null or max(c.pool_id)=#{poolId})
+		        and sum(case when l.biz_type='CONSUME' and (l.qty&lt;=0 or l.receipt_id&lt;=0 or r.receipt_id is null or r.station_id&lt;&gt;p.station_id or r.gas_type&lt;&gt;p.gas_type or r.buyer_id&lt;&gt;p.buyer_id) then 1 else 0 end)=0
+		        and sum(case when l.biz_type='RESERVE' then l.qty else 0 end)>0
+		        and sum(case when l.biz_type='RELEASE' then l.qty else 0 end)=greatest(sum(case when l.biz_type='RESERVE' then l.qty else 0 end)-max(o.actual_volume),0)
+		        then 0 else null end
+		    else ifnull(sum(case l.biz_type when 'RESERVE' then l.qty when 'RELEASE' then -l.qty when 'RESERVE_END' then -l.qty else 0 end),0) end
+		from gas_inventory_ledger l
+		left join gas_order o on o.order_id=l.order_id
+		left join gas_inventory_consumption c on c.order_id=l.order_id
+		left join gas_inventory_pool p on p.pool_id=l.pool_id
+		left join gas_purchase_receipt r on r.receipt_id=l.receipt_id
+		where l.order_id=#{orderId} and l.pool_id=#{poolId}
 	</select>
 
-	<!-- 按池重算：IN/ADJUST 加、CONSUME 减；RESERVE/RELEASE 相互抵消不参与可用量（预占只在池字段上） -->
+	<!-- 账面余额：V1 CONSUME与V2 CONSUME_TOTAL各计一次；分摊和预占结束不再扣池。 -->
 	<select id="sumByPool" parameterType="Long" resultType="java.math.BigDecimal">
-		select ifnull(sum(case biz_type when 'IN' then qty when 'ADJUST' then qty when 'CONSUME' then -qty else 0 end), 0)
+		select ifnull(sum(case biz_type when 'IN' then qty when 'ADJUST' then qty when 'CONSUME' then -qty when 'CONSUME_TOTAL' then -qty else 0 end), 0)
 		from gas_inventory_ledger where pool_id = #{poolId}
 	</select>
 

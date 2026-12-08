@@ -41,7 +41,7 @@ public class GasPurchaseReceipt extends BaseEntity
     private BigDecimal qty;
 
     /** 已实扣数量（先进先出） */
-    @Excel(name = "已实扣")
+    @Excel(name = "本到货已分摊")
     private BigDecimal consumed;
 
     /** 累计调整（可负） */
@@ -69,6 +69,7 @@ public class GasPurchaseReceipt extends BaseEntity
     private String buyerName;
 
     /** 剩余量 = qty + adjusted - consumed（联查计算，展示用） */
+    @Excel(name = "到货余量")
     private BigDecimal remain;
 
     public Long getReceiptId() { return receiptId; }

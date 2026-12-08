@@ -17,6 +17,41 @@ import com.ruoyi.gas.domain.GasPayTxn;
 @Component
 public class MockPayGateway implements IPayGateway
 {
+    private final MockRefundLedger refunds;
+
+    /** Default refund acceptance is processing, never automatic success. */
+    public MockPayGateway()
+    {
+        this(MockRefundLedger.Mode.PROCESSING);
+    }
+
+    /** In-process fixture control only; no HTTP parameter selects the scenario. */
+    public MockPayGateway(MockRefundLedger.Mode mode)
+    {
+        this.refunds = new MockRefundLedger(mode);
+    }
+
+    @Override
+    public RefundResult refund(GasBuyerMerchant merchant, RefundRequest request)
+    {
+        request.requireMerchant(merchant);
+        return refunds.submit(request);
+    }
+
+    @Override
+    public RefundResult queryRefund(GasBuyerMerchant merchant, RefundRequest request)
+    {
+        request.requireMerchant(merchant);
+        return refunds.query(request);
+    }
+
+    /** Test/local-fixture hook; never expose as an unauthenticated production callback. */
+    public RefundResult resolveMockRefund(GasBuyerMerchant merchant, RefundRequest request, RefundResult.Status status)
+    {
+        request.requireMerchant(merchant);
+        return refunds.resolve(request, status);
+    }
+
     @Override
     public PayLaunch launch(GasPayTxn txn, GasBuyerMerchant merchant, GasOrder order)
     {

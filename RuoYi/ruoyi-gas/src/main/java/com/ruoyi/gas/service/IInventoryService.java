@@ -35,6 +35,14 @@ public interface IInventoryService
     GasPurchaseReceipt receive(GasPurchaseReceipt receipt);
 
     /**
+     * 创建订单时检查本站同气种可用量，不预占、不写流水。
+     * 使用池行当前读并加入创建事务；通过检查不保证未付款期间库存不变。
+     *
+     * @param estimatedQty 原价金额 / 下单枪价快照，HALF_UP保留两位，必须大于0
+     */
+    void checkOrderAvailable(Long stationId, String gasType, BigDecimal estimatedQty);
+
+    /**
      * 预占（订单支付成功后按预计气量预占）
      *
      * @param orderId 订单ID（幂等：同一订单重复预占直接成功返回）

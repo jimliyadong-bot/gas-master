@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.ruoyi.common.exception.ServiceException;
@@ -57,14 +56,15 @@ import com.ruoyi.gas.service.IInventoryService;
  *   <li>动态码：30 秒窗口复用、未支付订单无核销码</li>
  * </ul>
  *
- * <p>事务策略：常规用例走测试事务自动回滚；
- * 并发用例子线程用 TransactionTemplate 独立提交，AfterEach 手工清理。</p>
+ * <p>事务策略：服务按真实边界提交，通知在提交后恢复预占；
+ * 仅按捕获的生成ID清理，所有工作线程停止后才允许清理。超时扫描只处理本轮采购商。</p>
  *
  * @author gas
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "spring.quartz.auto-startup=false", "gas.h5.mock-mode=true" })
-class GasOrderServiceTest
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="GAS_ALLOW_DB_TESTS",matches="true")
+class GasOrderServiceTest extends M2LocalAccountingTestSupport
 {
     private static final String STATION_CODE = "JUNIT-ORD";
     private static final BigDecimal GUN_PRICE = new BigDecimal("3.5000");
@@ -96,8 +96,9 @@ class GasOrderServiceTest
     @Autowired
     private GasMemberMapper memberMapper;
 
-    @Autowired
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private GasOrderMapper orderMapper;
+    @Autowired private org.mybatis.spring.SqlSessionTemplate sqlSession;
 
     @Autowired
     private GasOrderLogMapper orderLogMapper;
@@ -111,20 +112,74 @@ class GasOrderServiceTest
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    @Autowired
+    @Autowired private org.springframework.transaction.PlatformTransactionManager transactionManager;
     private TransactionTemplate transactionTemplate;
+    private final java.util.List<Long> ownedBuyers=new java.util.ArrayList<>();
+    private final java.util.List<Long> ownedDepartments=new java.util.ArrayList<>();
+    private final java.util.List<Long> ownedMembers=new java.util.ArrayList<>();
+    private final java.util.List<ExecutorService> workers=new java.util.ArrayList<>();
+    private final java.util.List<java.util.concurrent.Future<?>> jobs=new java.util.ArrayList<>();
+    private final java.util.Queue<Throwable> workerFailures=new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private void submit(ExecutorService executor,Runnable work) { jobs.add(executor.submit(work)); }
+
+    @org.junit.jupiter.api.BeforeEach void fixtureTransactionsAndBoundedScans() {
+        transactionTemplate=new TransactionTemplate(transactionManager);
+        transactionTemplate.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        org.mockito.Mockito.doAnswer(call->scopedExpiredOrders("selectExpiredWaitPay", "WAIT_PAY", call.getArgument(0)))
+            .when(orderMapper).selectExpiredWaitPay(org.mockito.ArgumentMatchers.any(Date.class));
+        org.mockito.Mockito.doAnswer(call->scopedExpiredOrders("selectExpiredWaitConfirm", "WAIT_CONFIRM", call.getArgument(0)))
+            .when(orderMapper).selectExpiredWaitConfirm(org.mockito.ArgumentMatchers.any(Date.class));
+    }
+    private List<GasOrder> scopedExpiredOrders(String statement, String status, Date now)
+    {
+        List<GasOrder> window = sqlSession.selectList("com.ruoyi.gas.mapper.GasOrderMapper." + statement, Map.of("now", now));
+        List<Long> expected = new java.util.ArrayList<>();
+        // Same expiry predicate as the real mapper, but without its global LIMIT 200.
+        // Read only this test's generated owners; never close unrelated orders to advance the window.
+        for (Long buyer : ownedBuyers)
+        {
+            expected.addAll(jdbcTemplate.queryForList(
+                    "select order_id from gas_order where buyer_id=? and status=? and expire_at<?",
+                    Long.class, buyer, status, now));
+        }
+        return ownedScanWindow(window, ownedBuyers, expected);
+    }
+
+    static List<GasOrder> ownedScanWindow(List<GasOrder> window, List<Long> owners, List<Long> expected)
+    {
+        List<GasOrder> scoped = window.stream().filter(o -> owners.contains(o.getBuyerId())).toList();
+        var visible = scoped.stream().map(GasOrder::getOrderId).collect(java.util.stream.Collectors.toSet());
+        org.junit.jupiter.api.Assumptions.assumeTrue(visible.containsAll(expected),
+                "环境前置条件不满足：全库 LIMIT 200 扫描窗口未包含全部本轮过期订单；不处理其他采购商订单");
+        return scoped;
+    }
+
+    private ExecutorService newWorkers(int count) {
+        ExecutorService executor=Executors.newFixedThreadPool(count);workers.add(executor);return executor;
+    }
+    private long insertGenerated(String sql,Object... args) {
+        var key=new org.springframework.jdbc.support.GeneratedKeyHolder();
+        jdbcTemplate.update(c->{var ps=c.prepareStatement(sql,java.sql.Statement.RETURN_GENERATED_KEYS);for(int i=0;i<args.length;i++)ps.setObject(i+1,args[i]);return ps;},key);
+        assertNotNull(key.getKey());return key.getKey().longValue();
+    }
 
     /** 准备：采购商 + 站点 + 枪 + 枪价 + 商户 + 会员 + 库存池（withPool=false 模拟未开卖站点） */
     private Long[] prepare(String tag, boolean withPool)
+    {
+        return transactionTemplate.execute(status->prepareInTransaction(tag,withPool));
+    }
+    private Long[] prepareInTransaction(String tag, boolean withPool)
     {
         GasBuyer buyer = new GasBuyer();
         buyer.setBuyerName("JUnit订单采购商" + tag);
         buyer.setStatus("0");
         buyerMapper.insertBuyer(buyer);
+        ownedBuyers.add(buyer.getBuyerId());
 
         jdbcTemplate.update("insert into sys_dept (parent_id, ancestors, dept_name, order_num, status, del_flag, create_by, create_time) "
                 + "values (100, '0,100', 'JUnit订单部门" + tag + "', 99, '0', '0', 'junit', sysdate())");
         Long deptId = jdbcTemplate.queryForObject("select last_insert_id()", Long.class);
+        ownedDepartments.add(deptId);
 
         GasStation station = new GasStation();
         station.setStationCode(STATION_CODE + tag);
@@ -157,12 +212,14 @@ class GasOrderServiceTest
         jdbcTemplate.update("insert into gas_member (openid, phone, phone_bound_at, status, create_time) "
                 + "values (?, '1390000" + tag + "', sysdate(), '0', sysdate())", "MOCK-ORD-" + tag);
         Long memberId = jdbcTemplate.queryForObject("select last_insert_id()", Long.class);
+        ownedMembers.add(memberId);
 
         // 库存池：1000 可用（保供原则下预占可压负，但正常路径给足量；available 为计算值不落库）
         if (withPool)
         {
-            jdbcTemplate.update("insert into gas_inventory_pool (station_id, buyer_id, gas_type, total_in, adjusted, consumed, reserved, update_time) "
-                    + "values (?, ?, 'CNG', 1000, 0, 0, 0, sysdate())", station.getStationId(), buyer.getBuyerId());
+            long batch=insertGenerated("insert into gas_purchase_batch(batch_no,buyer_id,station_id,gas_type,purchase_date,qty,unit_price,amount) values(?,?,?,'CNG',curdate(),1000,3,3000)","JUNIT-ORD-"+tag,buyer.getBuyerId(),station.getStationId());
+            var receipt=new com.ruoyi.gas.domain.GasPurchaseReceipt();receipt.setBatchId(batch);receipt.setQty(new BigDecimal("1000"));receipt.setReceivedAt(new Date());receipt.setCreateBy("junit");
+            inventoryService.receive(receipt); // genuine receipt, pool and IN ledger
         }
 
         return new Long[] { buyer.getBuyerId(), station.getStationId(), gun.getGunId(), memberId };
@@ -175,10 +232,8 @@ class GasOrderServiceTest
 
     private Long newTemplate(Long buyerId, String tag, String faceValue, String threshold, int totalQty)
     {
-        jdbcTemplate.update("insert into gas_coupon_template(buyer_id,name,face_value,threshold_amount,valid_type,valid_days,total_qty,status,create_by,create_time) "
-                + "values(?,?,'" + faceValue + "','" + threshold + "','DAYS',30,?,'0','junit',sysdate())",
-                buyerId, "JUnit券" + tag, totalQty);
-        return jdbcTemplate.queryForObject("select last_insert_id()", Long.class);
+        return insertGenerated("insert into gas_coupon_template(buyer_id,name,face_value,threshold_amount,valid_type,valid_days,total_qty,status,create_by,create_time) values(?,?,?,?,'DAYS',30,?,'0','junit',sysdate())",
+                buyerId,"JUnit券"+tag,new BigDecimal(faceValue),new BigDecimal(threshold),totalQty);
     }
 
     private com.ruoyi.gas.domain.GasCoupon issueCoupon(Long[] ids, String tag, String faceValue, String threshold, int totalQty)
@@ -191,7 +246,6 @@ class GasOrderServiceTest
      * 用例1：下单 → 支付 → 回调 → PAID + 预占；回调重放幂等
      */
     @Test
-    @Transactional
     void testCreatePayNotifyFlow()
     {
         Long[] ids = prepare("A", true);
@@ -263,26 +317,26 @@ class GasOrderServiceTest
 
         // 并发回调
         int threads = 2;
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        ExecutorService pool = newWorkers(threads);
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch done = new CountDownLatch(threads);
         AtomicInteger successCount = new AtomicInteger();
         for (int i = 0; i < threads; i++)
         {
-            pool.submit(() -> {
+            submit(pool, () -> {
                 ready.countDown();
                 try
                 {
                     ready.await();
-                    String answer = transactionTemplate.execute(status ->
-                            orderService.handleNotify(txn.getMerchantId(), txn.getOutTradeNo(), "CH-C1", "WECHAT", "35.00", "{}"));
+                    String answer = orderService.handleNotify(txn.getMerchantId(), txn.getOutTradeNo(), "CH-C1", "WECHAT", "35.00", "{}"); // real notification owns its commit/recovery boundary
                     if ("success".equals(answer))
                     {
                         successCount.incrementAndGet();
                     }
                 }
-                catch (Exception ignored)
+                catch (Exception failure)
                 {
+                    workerFailures.add(failure);
                 }
                 finally
                 {
@@ -315,7 +369,6 @@ class GasOrderServiceTest
      * 用例3：超时关单；关单后迟到支付 → 标记待退款
      */
     @Test
-    @Transactional
     void testTimeoutCloseAndLatePay()
     {
         Long[] ids = prepare("B", true);
@@ -357,13 +410,13 @@ class GasOrderServiceTest
                 orderService.createOrder(user, ids[2], new BigDecimal("35.00")));
 
         int threads = 2;
-        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        ExecutorService executor = newWorkers(threads);
         CountDownLatch ready = new CountDownLatch(threads);
         CountDownLatch done = new CountDownLatch(threads);
         AtomicInteger success = new AtomicInteger();
         for (int i = 0; i < threads; i++)
         {
-            executor.submit(() -> {
+            submit(executor, () -> {
                 ready.countDown();
                 try
                 {
@@ -371,8 +424,9 @@ class GasOrderServiceTest
                     transactionTemplate.executeWithoutResult(status -> orderService.pay(user, order.getOrderNo()));
                     success.incrementAndGet();
                 }
-                catch (Exception ignored)
+                catch (Exception failure)
                 {
+                    workerFailures.add(failure);
                 }
                 finally
                 {
@@ -390,7 +444,6 @@ class GasOrderServiceTest
      * 用例4：动态码——PAID 订单核销码 30 秒窗口复用；会员码；未支付订单拒绝
      */
     @Test
-    @Transactional
     void testDynamicTokens()
     {
         Long[] ids = prepare("D", true);
@@ -425,7 +478,6 @@ class GasOrderServiceTest
      * 用例5：回调金额不一致拒绝；未初始化库存池的站点禁止下单
      */
     @Test
-    @Transactional
     void testAmountMismatchAndNoPool()
     {
         Long[] ids = prepare("E", true);
@@ -461,7 +513,6 @@ class GasOrderServiceTest
     }
 
     @Test
-    @Transactional
     void testCouponSelfPayFlow()
     {
         Long[] ids = prepare("K", true);
@@ -487,7 +538,6 @@ class GasOrderServiceTest
     }
 
     @Test
-    @Transactional
     void testCouponCloseReleaseAndExpiry()
     {
         Long[] ids = prepare("L", true);
@@ -514,13 +564,12 @@ class GasOrderServiceTest
     }
 
     @Test
-    @Transactional
     void testCouponOwnershipThresholdAndIssueLimit()
     {
         Long[] ids = prepare("M", true);
         com.ruoyi.gas.domain.GasCoupon coupon = issueCoupon(ids, "M", "5.00", "20.00", 1);
-        jdbcTemplate.update("insert into gas_member(openid,phone,phone_bound_at,status,create_time) values('MOCK-ORD-OTHER','13800000000',sysdate(),'0',sysdate())");
-        Long otherMember = jdbcTemplate.queryForObject("select last_insert_id()", Long.class);
+        Long otherMember=insertGenerated("insert into gas_member(openid,phone,phone_bound_at,status,create_time) values('MOCK-ORD-OTHER','13800000000',sysdate(),'0',sysdate())");
+        ownedMembers.add(otherMember);
         assertThrows(ServiceException.class, () -> orderService.createOrder(member(otherMember), ids[2], new BigDecimal("35.00"), coupon.getCouponId()));
         assertThrows(ServiceException.class, () -> orderService.createOrder(member(ids[3]), ids[2], new BigDecimal("10.00"), coupon.getCouponId()));
         Long[] otherBuyer = prepare("N", true);
@@ -546,13 +595,13 @@ class GasOrderServiceTest
     {
         Long[] ids = transactionTemplate.execute(status -> prepare("Q", true));
         com.ruoyi.gas.domain.GasCoupon coupon = transactionTemplate.execute(status -> issueCoupon(ids, "Q", "5.00", "20.00", 1));
-        ExecutorService executor = Executors.newFixedThreadPool(2);
+        ExecutorService executor = newWorkers(2);
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch done = new CountDownLatch(2);
         AtomicInteger success = new AtomicInteger();
         for (int i = 0; i < 2; i++)
         {
-            executor.submit(() -> {
+            submit(executor, () -> {
                 ready.countDown();
                 try
                 {
@@ -560,7 +609,7 @@ class GasOrderServiceTest
                     transactionTemplate.executeWithoutResult(status -> orderService.createOrder(member(ids[3]), ids[2], new BigDecimal("35.00"), coupon.getCouponId()));
                     success.incrementAndGet();
                 }
-                catch (Exception ignored) { }
+                catch (Exception failure) { if(!(failure instanceof ServiceException))workerFailures.add(failure); }
                 finally { done.countDown(); }
             });
         }
@@ -570,18 +619,18 @@ class GasOrderServiceTest
         assertEquals(1, jdbcTemplate.queryForObject("select count(1) from gas_order where coupon_id=?", Integer.class, coupon.getCouponId()));
 
         Long templateId = transactionTemplate.execute(status -> newTemplate(ids[0], "Q-issue", "5.00", "0.00", 2));
-        ExecutorService issueExecutor = Executors.newFixedThreadPool(3);
+        ExecutorService issueExecutor = newWorkers(3);
         CountDownLatch issueDone = new CountDownLatch(3);
         AtomicInteger issued = new AtomicInteger();
         for (int i = 0; i < 3; i++)
         {
-            issueExecutor.submit(() -> {
+            submit(issueExecutor, () -> {
                 try
                 {
                     transactionTemplate.executeWithoutResult(status -> couponService.issue(templateId, ids[3], null, "junit"));
                     issued.incrementAndGet();
                 }
-                catch (Exception ignored) { }
+                catch (Exception failure) { if(!(failure instanceof ServiceException))workerFailures.add(failure); }
                 finally { issueDone.countDown(); }
             });
         }
@@ -593,7 +642,6 @@ class GasOrderServiceTest
     }
 
     @Test
-    @Transactional
     void testProxyConfirmWithCoupon()
     {
         Long[] ids = prepare("R", true);
@@ -609,7 +657,6 @@ class GasOrderServiceTest
     }
 
     @Test
-    @Transactional
     void testSelfOrderRequestIdempotency()
     {
         Long[] ids = prepare("S", true);
@@ -617,36 +664,42 @@ class GasOrderServiceTest
         GasOrder first = orderService.createOrder(user, ids[2], new BigDecimal("35.00"), null, "junit-req-20261117");
         GasOrder retry = orderService.createOrder(user, ids[2], new BigDecimal("35.00"), null, "junit-req-20261117");
         assertEquals(first.getOrderId(), retry.getOrderId(), "相同请求号重试返回首单");
-        assertEquals(1, jdbcTemplate.queryForObject("select count(1) from gas_order where request_id=?", Integer.class, "junit-req-20261117"));
+        assertEquals(1, jdbcTemplate.queryForObject("select count(1) from gas_order where request_id=? and member_id=?", Integer.class, "junit-req-20261117",ids[3]));
         assertThrows(ServiceException.class, () -> orderService.createOrder(user, ids[2], new BigDecimal("36.00"), null, "junit-req-20261117"));
     }
 
-    /** 清理并发用例数据（按站点编码标记；回滚用例无残留） */
+    /** Exact generated-owner cleanup, after all workers stop; never delete by a shared name/prefix. */
     @AfterEach
-    void cleanup()
+    void cleanup() throws Exception
     {
-        String stationIds = "(select station_id from gas_station where station_code like 'JUNIT-ORD%')";
-        String orderIds = "(select order_id from gas_order where station_id in " + stationIds + ")";
-        jdbcTemplate.update("delete from gas_dynamic_token where token_type = 'REDEEM' and ref_id in " + orderIds);
-        jdbcTemplate.update("delete from gas_dynamic_token where token_type='MEMBER' and ref_id in (select member_id from gas_member where openid like 'MOCK-ORD-%')");
-        jdbcTemplate.update("delete c from gas_coupon c join gas_coupon_template t on c.template_id=t.template_id "
-                + "join gas_station s on t.buyer_id=s.buyer_id where s.station_code like 'JUNIT-ORD%'");
-        jdbcTemplate.update("delete t from gas_coupon_template t join gas_station s on t.buyer_id=s.buyer_id "
-                + "where s.station_code like 'JUNIT-ORD%'");
-        jdbcTemplate.update("delete from gas_order_log where order_id in " + orderIds);
-        jdbcTemplate.update("delete from gas_pay_txn where order_id in " + orderIds);
-        jdbcTemplate.update("delete from gas_order where station_id in " + stationIds);
-        jdbcTemplate.update("delete from gas_inventory_ledger where pool_id in "
-                + "(select pool_id from gas_inventory_pool where station_id in " + stationIds + ")");
-        jdbcTemplate.update("delete from gas_inventory_pool where station_id in " + stationIds);
-        jdbcTemplate.update("delete m from gas_buyer_merchant m join gas_station s on m.buyer_id=s.buyer_id "
-                + "where s.station_code like 'JUNIT-ORD%'");
-        jdbcTemplate.update("delete from gas_gun_price where gun_id in "
-                + "(select gun_id from gas_gun where station_id in " + stationIds + ")");
-        jdbcTemplate.update("delete from gas_gun where station_id in " + stationIds);
-        jdbcTemplate.update("delete from sys_dept where dept_name like 'JUnit订单部门%'");
-        jdbcTemplate.update("delete from gas_station where station_code like 'JUNIT-ORD%'");
-        jdbcTemplate.update("delete from gas_member where openid like 'MOCK-ORD-%'");
-        jdbcTemplate.update("delete from gas_buyer where buyer_name like 'JUnit订单采购商%'");
+        for(ExecutorService worker:workers)worker.shutdownNow();
+        for(ExecutorService worker:workers)assertTrue(worker.awaitTermination(30,TimeUnit.SECONDS),"refuse cleanup while workers may still write");
+        for(var job:jobs) {
+            if(!job.isDone())workerFailures.add(new IllegalStateException("worker task did not finish"));
+            else try { job.get(); }
+            catch(java.util.concurrent.ExecutionException failure) { workerFailures.add(failure.getCause()); }
+            catch(java.util.concurrent.CancellationException failure) { workerFailures.add(failure); }
+        }
+        for(Long buyer:ownedBuyers)transactionTemplate.executeWithoutResult(status->{
+            for(Long order:jdbcTemplate.queryForList("select order_id from gas_order where buyer_id=?",Long.class,buyer)) {
+                jdbcTemplate.update("delete from gas_dynamic_token where token_type='REDEEM' and ref_id=?",order);
+                for(String table:List.of("gas_inventory_allocation","gas_inventory_consumption","gas_inventory_reservation","gas_inventory_reserve_task","gas_order_log","gas_pay_txn"))jdbcTemplate.update("delete from "+table+" where order_id=?",order);
+            }
+            jdbcTemplate.update("delete from gas_coupon where template_id in (select template_id from gas_coupon_template where buyer_id=?)",buyer);
+            jdbcTemplate.update("delete from gas_coupon_template where buyer_id=?",buyer);
+            jdbcTemplate.update("delete from gas_order where buyer_id=?",buyer);
+            jdbcTemplate.update("delete from gas_inventory_ledger where pool_id in (select pool_id from gas_inventory_pool where buyer_id=?)",buyer);
+            for(String table:List.of("gas_remind","gas_purchase_receipt","gas_inventory_pool","gas_purchase_batch","gas_buyer_merchant"))jdbcTemplate.update("delete from "+table+" where buyer_id=?",buyer);
+            jdbcTemplate.update("delete from gas_gun_price where gun_id in (select g.gun_id from gas_gun g join gas_station s on s.station_id=g.station_id where s.buyer_id=?)",buyer);
+            jdbcTemplate.update("delete from gas_gun where station_id in (select station_id from gas_station where buyer_id=?)",buyer);
+            jdbcTemplate.update("delete from gas_station where buyer_id=?",buyer);
+            jdbcTemplate.update("delete from gas_buyer where buyer_id=?",buyer);
+        });
+        for(Long member:ownedMembers)transactionTemplate.executeWithoutResult(status->{
+            jdbcTemplate.update("delete from gas_dynamic_token where token_type='MEMBER' and ref_id=?",member);
+            jdbcTemplate.update("delete from gas_member where member_id=?",member);
+        });
+        for(Long dept:ownedDepartments)jdbcTemplate.update("delete from sys_dept where dept_id=?",dept);
+        assertTrue(workerFailures.isEmpty(),()->"unexpected worker failure: "+workerFailures.peek());
     }
 }

@@ -37,27 +37,42 @@
 import AppIcon from '../components/AppIcon.vue'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { stationOverview, stationBatches } from '../api/station'
+// Reuse the read-workspace lifetime/identity guard; this page does not submit inventory writes.
+import { createStaffWorkspaceGuard as createWorkspaceGuard, staffWorkspaceMessage } from '../utils/staff-workspace-guard'
 const overview = ref(null), rows = ref([]), total = ref(0), page = ref(1)
 const gasType = ref(''), batchNo = ref(''), loading = ref(false), error = ref('')
-let sequence = 0
+let guard
+const clear = () => { overview.value = null; rows.value = []; total.value = 0; loading.value = false }
+const invalidated = e => { clear(); error.value = staffWorkspaceMessage(e) }
 const unit = gas => gas === 'CNG' ? 'm³' : 'kg'
 async function load(targetPage = 1) {
-  const request = ++sequence
+  if (!guard) return
+  let request
+  try { request = guard.next() } catch (e) { invalidated(e); return }
   loading.value = true
   error.value = ''
   try {
-    const [info, batches] = await Promise.all([stationOverview(), stationBatches({ page: targetPage, size: 10, gasType: gasType.value, batchNo: batchNo.value.trim() })])
-    if (request !== sequence) return
+    const [info, batches] = await Promise.all([stationOverview(guard), stationBatches({ page: targetPage, size: 10, gasType: gasType.value, batchNo: batchNo.value.trim() }, guard)])
+    if (!guard.current(request)) return
     overview.value = info.data
     rows.value = batches.data.rows
     total.value = batches.data.total
     page.value = targetPage
   } catch (e) {
-    if (request === sequence) { error.value = e.message || '加载失败，请重试'; overview.value = null; rows.value = [] }
-  } finally { if (request === sequence) loading.value = false }
+    if (guard.current(request)) invalidated(e)
+  } finally { if (guard.current(request)) loading.value = false }
 }
-onMounted(() => load())
-onUnmounted(() => { sequence++ })
+const storageChanged = event => guard?.storageChanged(event)
+const pageHide = () => { guard?.close(); clear() }
+const pageShow = event => { if (event.persisted) window.location.reload() }
+onMounted(() => {
+  try { guard = createWorkspaceGuard(localStorage, invalidated); load() } catch (e) { invalidated(e) }
+  window.addEventListener('storage', storageChanged); window.addEventListener('pagehide', pageHide); window.addEventListener('pageshow', pageShow)
+})
+onUnmounted(() => {
+  guard?.close()
+  window.removeEventListener('storage', storageChanged); window.removeEventListener('pagehide', pageHide); window.removeEventListener('pageshow', pageShow)
+})
 </script>
 
 <style scoped>

@@ -14,8 +14,9 @@
     <div class="col-sm-12 select-table table-striped"><table id="bootstrap-table"></table></div>
 </div></div>
 <th:block th:include="include :: footer" />
+<script th:src="@{/gas/management.js}"></script>
 <script th:inline="javascript">
-var forceFlag = [[${@permission.hasPermi('gas:shift:force')}]];
+var forceFlag = [[${@gasStationAccess.allowed('gas:shift:list','gas:shift:force') ? '' : 'hidden'}]];
 $(function() {
     $.table.init({
         url: ctx + 'gas/shift/list', modalName: '班次',
@@ -28,11 +29,11 @@ $(function() {
             { field: 'redeemCount', title: '核销数', align: 'right' },
             { field: 'cngVolume', title: 'CNG(m³)', align: 'right' },
             { field: 'lngVolume', title: 'LNG(kg)', align: 'right' },
-            { field: 'payAmount', title: '核销金额', align: 'right' },
+            { field: 'payAmount', title: '已交班核销原实付（非到账）', align: 'right' },
             { field: 'endedBy', title: '交班操作人' },
             { field: 'endReason', title: '强制交班原因' },
             { title: '操作', align: 'center', formatter: function(v, row) {
-                return row.activeFlag === 1 ? '<a class="btn btn-danger btn-xs ' + forceFlag + '" href="javascript:void(0)" onclick="$.modal.open(\'强制交班\', ctx + \'gas/shift/force/\' + ' + row.shiftId + ')"><i class="fa fa-sign-out"></i>强制交班</a>' : '';
+                return row.activeFlag === 1 && row.params?.m5Actions?.['gas:shift:force'] ? '<a class="btn btn-danger btn-xs ' + forceFlag + '" href="javascript:void(0)" onclick="$.modal.open(\'强制交班\', ctx + \'gas/shift/force/\' + \'' + row.shiftId + '\')"><i class="fa fa-sign-out"></i>强制交班</a>' : '';
             } }
         ]
     });

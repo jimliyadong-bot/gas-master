@@ -62,6 +62,8 @@ public class SysLoginController extends BaseController
         try
         {
             subject.login(token);
+            // New authentication invalidates old refund forms, even if the session ID is reused.
+            com.ruoyi.web.controller.gas.RefundAdminSessionGuard.invalidateAfterLogin(subject);
             return success();
         }
         catch (AuthenticationException e)

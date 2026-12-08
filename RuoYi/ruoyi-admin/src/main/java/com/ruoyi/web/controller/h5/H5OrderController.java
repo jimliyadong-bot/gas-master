@@ -166,20 +166,21 @@ public class H5OrderController extends BaseController
      * 订单核销码（PAID 订单；30 秒刷新、60 秒有效、单次使用）
      */
     @GetMapping("/order/{orderNo}/token")
-    public AjaxResult redeemToken(@PathVariable("orderNo") String orderNo)
+    public AjaxResult redeemToken(@PathVariable("orderNo") String orderNo,
+            @RequestParam(value="refresh", defaultValue="false") boolean refresh)
     {
         H5User user = H5UserContext.require();
-        return success(tokenView(orderService.redeemToken(user, orderNo)));
+        return success(tokenView(orderService.redeemToken(user, orderNo, refresh)));
     }
 
     /**
      * 会员码（核销入口反查会员）
      */
     @GetMapping("/member/token")
-    public AjaxResult memberToken()
+    public AjaxResult memberToken(@RequestParam(value="refresh", defaultValue="false") boolean refresh)
     {
         H5User user = H5UserContext.require();
-        return success(tokenView(orderService.memberToken(user)));
+        return success(tokenView(orderService.memberToken(user, refresh)));
     }
 
     private Map<String, Object> tokenView(com.ruoyi.gas.domain.GasDynamicToken token)
@@ -187,8 +188,11 @@ public class H5OrderController extends BaseController
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("token", token.getToken());
         view.put("expireAt", token.getExpireAt());
+        view.put("expireAtMillis", token.getExpireAtMillis());
         long remainSeconds = Math.max(0, (token.getExpireAt().getTime() - System.currentTimeMillis()) / 1000);
         view.put("remainSeconds", remainSeconds);
+        long ageMillis = token.getCreateTime() == null ? 0 : System.currentTimeMillis() - token.getCreateTime().getTime();
+        view.put("refreshAfterSeconds", Math.max(1, Math.min(30, (30_000 - ageMillis + 999) / 1000)));
         return view;
     }
 }

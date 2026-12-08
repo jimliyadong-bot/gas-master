@@ -10,6 +10,9 @@
 				<form id="ledger-form">
 					<div class="select-list">
 						<ul>
+                            <li>流水日期：<input type="date" name="params[beginDate]"> 至 <input type="date" name="params[endDate]"> <button type="button" data-gas-today>今日（北京时间）</button></li>
+                            <li>采购商ID：<input name="buyerId" type="number" min="1"></li>
+                            <li>站点ID：<input name="stationId" type="number" min="1" placeholder="仅授权范围内"></li>
 							<li>批次号：<input type="text" name="batchNo"></li>
 							<li>气种：<select name="gasType" th:with="type=${@dict.getType('gas_type')}">
 									<option value="">所有</option>
@@ -28,18 +31,27 @@
 				</form>
 			</div>
 
-			<div class="col-sm-12 select-table table-striped">
+			<div class="btn-group-sm" id="toolbar"><button type="button" class="btn btn-warning" data-gas-export="gas/inventory/ledger/export" data-export-form="ledger-form" data-export-name="库存流水" th:if="${@gasStationAccess.allowed('gas:inventory:list','gas:inventory:export')}">导出流水（含调整留痕）</button></div>
+            <div class="col-sm-12 select-table table-striped">
 				<table id="bootstrap-table"></table>
 			</div>
 		</div>
 	</div>
 	<th:block th:include="include :: footer" />
+    <script th:src="@{/gas/management.js}"></script>
 	<script th:inline="javascript">
 		var typeDatas = [[${@dict.getType('gas_ledger_type')}]];
 		var gasDatas = [[${@dict.getType('gas_type')}]];
 		var prefix = ctx + "gas/inventory";
 
 		$(function() {
+			// Source-level compatibility; does not mutate the database dictionary during schema-only rollout.
+			var v2Types = { CONSUME_TOTAL: '完整消耗', RESERVE_END: '核销结束预占' };
+			Object.keys(v2Types).forEach(function(value) {
+				if (!$('#ledger-form select[name="bizType"] option[value="' + value + '"]').length) {
+					$('#ledger-form select[name="bizType"]').append($('<option>').val(value).text(v2Types[value]));
+				}
+			});
 			var options = {
 				url: prefix + "/ledger/list",
 				modalName: "库存流水",
@@ -48,8 +60,8 @@
 				{ field: 'stationName', title: '所属站点' },
 				{ field: 'gasType', title: '气种', align: 'center', formatter: function(v) { return $.table.selectDictLabel(gasDatas, v); } },
 				{ field: 'bizType', title: '类型', align: 'center', formatter: function(v, row) {
-						var cls = { 'IN': 'success', 'CONSUME': 'primary', 'ADJUST': 'danger', 'RESERVE': 'warning', 'RELEASE': 'info' }[v] || 'default';
-						return '<span class="label label-' + cls + '">' + $.table.selectDictLabel(typeDatas, v) + '</span>';
+						var cls = { 'IN': 'success', 'CONSUME': 'primary', 'CONSUME_TOTAL': 'primary', 'RESERVE_END': 'info', 'ADJUST': 'danger', 'RESERVE': 'warning', 'RELEASE': 'info' }[v] || 'default';
+						return '<span class="label label-' + cls + '">' + (v2Types[v] || $.table.selectDictLabel(typeDatas, v)) + '</span>';
 					} },
 				{ field: 'qty', title: '数量', align: 'right' },
 				{ field: 'batchNo', title: '批次号', formatter: function(v) { return v || '-'; } },

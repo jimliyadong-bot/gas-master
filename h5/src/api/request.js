@@ -10,6 +10,7 @@ const request = axios.create({
 request.interceptors.request.use(config => {
   // M1表单必须使用初始化时绑定的身份；绝不静默换用另一标签页的新账号。
   const token = config.stationIdentity ? config.stationIdentity.authorize() : localStorage.getItem('h5_token')
+  config.h5RequestedToken = token || null
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -22,6 +23,9 @@ request.interceptors.request.use(config => {
 request.interceptors.response.use(
   response => {
     response.config.stationIdentity?.assertCurrent()
+    if (response.config.h5RequestedToken && response.config.h5RequestedToken !== localStorage.getItem('h5_token')) {
+      const changed = new Error('登录身份已变化，请重新进入'); changed.code = 'STATION_IDENTITY_CHANGED'; throw changed
+    }
     const body = response.data
     if (body && typeof body === 'object' && 'code' in body) {
       if (body.code === 0) {
@@ -43,6 +47,7 @@ request.interceptors.response.use(
     if (error.code === 'STATION_IDENTITY_CHANGED') return Promise.reject(error)
     if (error.response && error.response.status === 401) {
       // 登录失效：清凭证后重新授权，回来时还能到当前页
+      if (error.config?.h5RequestedToken !== localStorage.getItem('h5_token')) return Promise.reject(error)
       localStorage.removeItem('h5_token')
       goAuth(router.currentRoute.value.fullPath)
       return Promise.reject(error)

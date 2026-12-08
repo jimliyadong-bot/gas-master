@@ -27,6 +27,24 @@ public interface IPayGateway
      */
     PayQueryResult query(GasBuyerMerchant merchant, String outTradeNo);
 
+    /**
+     * 全额原路退款；必须在本地退款意图提交后、数据库长事务之外调用。
+     * 重试复用同一refundNo和完整请求，不允许由异常推导终态失败。
+     * 真实适配器必须保证渠道按refundNo跨请求/跨进程资金幂等，异参拒绝；
+     * UNKNOWN不是“尚未退款”的证明，同号重发的安全性依赖该渠道幂等保证。
+     * 未实现时明确不支持，绝不自动走mock或返回伪造的FAILED_FINAL。
+     */
+    default RefundResult refund(GasBuyerMerchant merchant, RefundRequest request)
+    {
+        throw new UnsupportedOperationException("退款通道未配置");
+    }
+
+    /** 按同一已持久化请求查退款；UNKNOWN并不表示渠道不会继续退款。 */
+    default RefundResult queryRefund(GasBuyerMerchant merchant, RefundRequest request)
+    {
+        throw new UnsupportedOperationException("退款查询通道未配置");
+    }
+
     /** 支付发起结果 */
     class PayLaunch
     {

@@ -41,13 +41,17 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<result property="stationName"    column="station_name"     />
 		<result property="stationCode"    column="station_code"     />
 		<result property="memberPhone"    column="member_phone"     />
+        <result property="proxyH5MemberId" column="proxy_h5_member_id"/>
+        <result property="redeemH5MemberId" column="redeem_h5_member_id"/>
+        <result property="proxyH5Name" column="proxy_h5_name"/>
+        <result property="redeemH5Name" column="redeem_h5_name"/>
 	</resultMap>
 
 	<sql id="selectOrderVo">
         select o.order_id, o.order_no, o.source, o.status, o.buyer_id, o.station_id, o.gun_id, o.gun_no,
                o.gas_type, o.member_id, o.request_id, o.unit_price, o.order_amount, o.discount_amount, o.pay_amount,
                o.refunded_amount, o.coupon_id, o.est_volume, o.actual_volume, o.merchant_id, o.pay_channel,
-               o.created_shift_id, o.completed_shift_id, o.proxy_staff_id, o.redeem_staff_id,
+               o.created_shift_id, o.completed_shift_id, o.proxy_staff_id, o.redeem_staff_id, o.proxy_h5_member_id, o.redeem_h5_member_id, o.proxy_h5_name, o.redeem_h5_name,
                o.expire_at, o.paid_at, o.completed_at, o.closed_at, o.close_reason, o.exception_note,
                o.create_time, o.update_time,
                s.station_name, s.station_code, m.phone as member_phone
@@ -65,7 +69,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		select o.order_id, o.order_no, o.source, o.status, o.buyer_id, o.station_id, o.gun_id, o.gun_no,
 		       o.gas_type, o.member_id, o.request_id, o.unit_price, o.order_amount, o.discount_amount, o.pay_amount,
 		       o.refunded_amount, o.coupon_id, o.est_volume, o.actual_volume, o.merchant_id, o.pay_channel,
-		       o.created_shift_id, o.completed_shift_id, o.proxy_staff_id, o.redeem_staff_id,
+		       o.created_shift_id, o.completed_shift_id, o.proxy_staff_id, o.redeem_staff_id, o.proxy_h5_member_id, o.redeem_h5_member_id, o.proxy_h5_name, o.redeem_h5_name,
 		       o.expire_at, o.paid_at, o.completed_at, o.closed_at, o.close_reason, o.exception_note,
 		       o.create_time, o.update_time
 		from gas_order o where o.order_id = #{orderId} for update
@@ -80,7 +84,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		select o.order_id, o.order_no, o.source, o.status, o.buyer_id, o.station_id, o.gun_id, o.gun_no,
 		       o.gas_type, o.member_id, o.request_id, o.unit_price, o.order_amount, o.discount_amount, o.pay_amount,
 		       o.refunded_amount, o.coupon_id, o.est_volume, o.actual_volume, o.merchant_id, o.pay_channel,
-		       o.created_shift_id, o.completed_shift_id, o.proxy_staff_id, o.redeem_staff_id,
+		       o.created_shift_id, o.completed_shift_id, o.proxy_staff_id, o.redeem_staff_id, o.proxy_h5_member_id, o.redeem_h5_member_id, o.proxy_h5_name, o.redeem_h5_name,
 		       o.expire_at, o.paid_at, o.completed_at, o.closed_at, o.close_reason, o.exception_note,
 		       o.create_time, o.update_time
 		from gas_order o
@@ -173,11 +177,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		insert into gas_order(
 			order_no, source, status, buyer_id, station_id, gun_id, gun_no, gas_type, member_id, request_id,
 			unit_price, order_amount, discount_amount, pay_amount, coupon_id, est_volume, expire_at,
-			created_shift_id, proxy_staff_id, create_time
+			created_shift_id, proxy_staff_id, proxy_h5_member_id, proxy_h5_name, create_time
 		)values(
 			#{orderNo}, #{source}, #{status}, #{buyerId}, #{stationId}, #{gunId}, #{gunNo}, #{gasType}, #{memberId}, #{requestId},
 			#{unitPrice}, #{orderAmount}, #{discountAmount}, #{payAmount}, #{couponId}, #{estVolume}, #{expireAt},
-			#{createdShiftId}, #{proxyStaffId}, sysdate()
+			#{createdShiftId}, #{proxyStaffId}, #{proxyH5MemberId}, #{proxyH5Name}, sysdate()
 		)
 	</insert>
 
@@ -187,4 +191,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where completed_shift_id = #{shiftId} and status = 'COMPLETED'
 	</select>
 
+    <update id="completeH5Order">
+        update gas_order set status='COMPLETED',actual_volume=#{actualVolume},completed_shift_id=#{shiftId},
+            redeem_staff_id=null,redeem_h5_member_id=#{memberId},redeem_h5_name=#{staffName},completed_at=sysdate(),update_time=sysdate()
+        where order_id=#{orderId} and status='PAID'
+    </update>
 </mapper>

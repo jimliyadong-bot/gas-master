@@ -11,7 +11,7 @@
       <p class="hero-description">{{ auth.isStationAdmin ? '采购、补货与库存，清晰掌握。' : auth.isStaff ? '管理当班，核对订单，高效服务。' : '便捷加气，轻松查看每一笔订单。' }}</p>
       <van-button v-if="!auth.loggedIn" block class="hero-action" @click="onAuth">微信授权登录 <AppIcon name="arrow" :size="18" /></van-button>
       <template v-else-if="auth.me">
-        <van-button v-if="auth.isMember && !auth.phoneBound" block class="hero-action" @click="$router.push('/bind')">绑定手机号（下单前必做）</van-button>
+        <van-button v-if="!auth.phoneBound" block class="hero-action" @click="$router.push('/bind')">验证手机号</van-button>
         <van-button v-else-if="auth.isMember" block class="hero-action" @click="$router.push('/orders')">我的订单 / 下单</van-button>
         <van-button v-else-if="auth.isStationAdmin" block class="hero-action" @click="$router.push('/manager')">本站采购 / 补货 / 库存</van-button>
         <van-button v-else block class="hero-action" @click="$router.push('/staff')">员工工作台</van-button>
@@ -21,13 +21,13 @@
     <section v-if="auth.me" class="identity-card">
       <span class="identity-avatar"><AppIcon :name="auth.isMember ? 'user' : 'staff'" :size="22" /></span>
       <div class="identity-copy"><span>当前身份</span><strong>{{ roleText }}</strong></div>
-      <div class="identity-extra"><span>{{ auth.isMember ? '手机号' : '所属站点' }}</span><strong>{{ auth.isMember ? (auth.me.phone || '未绑定') : (auth.me.stationId ? `站点 #${auth.me.stationId}` : '—') }}</strong></div>
+      <div class="identity-extra"><span>{{ auth.isMember ? '手机号' : '所属站点' }}</span><strong>{{ auth.isMember ? (auth.me.phone || '未绑定') : (auth.me.stationName || '未分配') }}</strong></div>
     </section>
     <div class="section-heading"><h2>{{ auth.isMember || !auth.me ? '常用服务' : '工作助手' }}</h2><span>让操作更简单</span></div>
     <div v-if="auth.me" class="service-grid">
       <button v-if="auth.isMember" class="service-tile" aria-label="会员码" @click="$router.push('/member-token')"><span class="tile-icon"><AppIcon name="scan" /></span><strong>会员码</strong><small>向加气员出示身份</small></button>
       <button v-if="auth.isMember" class="service-tile" aria-label="优惠券" @click="$router.push('/coupons')"><span class="tile-icon tile-icon--orange"><AppIcon name="ticket" /></span><strong>优惠券</strong><small>查看可用加气优惠</small></button>
-      <button v-if="auth.isMember" class="service-tile" aria-label="员工入口" @click="$router.push('/staff/bind')"><span class="tile-icon tile-icon--green"><AppIcon name="staff" /></span><strong>员工入口</strong><small>绑定员工与站管账号</small></button>
+      <button v-if="auth.isMember" class="service-tile" aria-label="员工入口" @click="$router.push('/staff/bind')"><span class="tile-icon tile-icon--green"><AppIcon name="staff" /></span><strong>员工入口</strong><small>验证手机后由后台分配</small></button>
       <button v-if="!auth.isMember" class="service-tile" aria-label="班次工作台" @click="$router.push('/staff')"><span class="tile-icon tile-icon--green"><AppIcon name="clock" /></span><strong>班次工作台</strong><small>查看当班与服务操作</small></button>
       <button class="service-tile" aria-label="我的" @click="$router.push('/mine')"><span class="tile-icon tile-icon--purple"><AppIcon name="user" /></span><strong>我的</strong><small>账号信息与身份管理</small></button>
     </div>
@@ -43,12 +43,12 @@
 
 <script setup>
 import AppIcon from '../components/AppIcon.vue'
-import { onMounted, ref } from 'vue'
+import { onMounted, computed } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { goAuth } from '../api/request'
 
 const auth = useAuthStore()
-const roleText = ref('')
+const roleText = computed(() => ROLE_TEXT[auth.me?.role] || auth.me?.role || '')
 
 const ROLE_TEXT = {
   MEMBER: '消费者',
@@ -64,7 +64,6 @@ onMounted(async () => {
   if (!auth.loggedIn) return
   try {
     await auth.loadMe()
-    roleText.value = ROLE_TEXT[auth.me.role] || auth.me.role
   } catch (e) {
     /* 401 已由拦截器跳授权 */
   }

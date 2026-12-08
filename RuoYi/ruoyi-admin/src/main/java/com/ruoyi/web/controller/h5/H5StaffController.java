@@ -54,15 +54,13 @@ public class H5StaffController extends BaseController
     public AjaxResult forceEndShift(@PathVariable Long shiftId, @RequestBody Map<String, Object> body)
     {
         H5User user = H5UserContext.require();
-        SysUser admin = shiftService.requireStationAdminUser(user);
         Object reasonValue = body == null ? null : body.get("reason");
         if (reasonValue != null && !(reasonValue instanceof String))
         {
             throw new ServiceException("强制交班原因格式错误");
         }
         String reason = (String) reasonValue;
-        String operator = user.getUserId() + ":" + (StringUtils.isNotEmpty(admin.getUserName()) ? admin.getUserName() : admin.getLoginName());
-        GasShift shift = shiftService.forceEndShift(shiftId, operator, reason, user.getStationId());
+        GasShift shift = shiftService.forceEndShiftForH5(user, shiftId, reason);
         return success(shift);
     }
 
@@ -72,12 +70,29 @@ public class H5StaffController extends BaseController
         return success(staffService.inspectRedeemToken(H5UserContext.require(), text(body, "token")));
     }
 
+    @GetMapping("/redeem/context")
+    public AjaxResult recoverRedeem(@org.springframework.web.bind.annotation.RequestParam("orderNo") String orderNo)
+    {
+        return success(staffService.recoverRedeemVerification(H5UserContext.require(), orderNo));
+    }
+
+    @GetMapping("/redeem/contexts")
+    public AjaxResult openRedeem(@org.springframework.web.bind.annotation.RequestParam(value="page", defaultValue="1") int page)
+    {
+        return success(staffService.openRedeemVerifications(H5UserContext.require(), page));
+    }
+
     @PostMapping("/redeem")
     public AjaxResult redeem(@RequestBody Map<String, Object> body)
     {
         H5User user = H5UserContext.require();
-        return success(staffService.redeem(user, text(body, "token"), longValue(body, "shiftId"),
-                decimalValue(body, "actualVolume")));
+        var order = staffService.redeem(user, text(body, "verificationId"), longValue(body, "shiftId"),
+                decimalValue(body, "actualVolume"));
+        Map<String,Object> receipt = new java.util.LinkedHashMap<>();
+        receipt.put("orderNo", order.getOrderNo()); receipt.put("status", order.getStatus());
+        receipt.put("gasType", order.getGasType()); receipt.put("actualVolume", order.getActualVolume());
+        receipt.put("shiftId", order.getCompletedShiftId()); receipt.put("completedAt", order.getCompletedAt());
+        return success(receipt);
     }
 
     @PostMapping("/proxy/inspect")

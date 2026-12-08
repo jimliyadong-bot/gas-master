@@ -49,7 +49,8 @@ import com.ruoyi.common.core.domain.entity.SysUser;
         "spring.quartz.auto-startup=false",
         "gas.h5.mock-mode=true" })
 @Transactional
-class GasH5AuthFlowTest
+@org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="GAS_ALLOW_DB_TESTS",matches="true")
+class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
 {
     /** mock 模式下 openid = "MOCK-" + code，code 即模拟身份 */
     private static final String MOCK_CODE = "JUNIT-USER";

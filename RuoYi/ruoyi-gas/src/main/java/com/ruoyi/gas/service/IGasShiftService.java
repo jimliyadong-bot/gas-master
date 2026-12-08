@@ -9,10 +9,13 @@ import com.ruoyi.gas.h5.H5User;
 public interface IGasShiftService
 {
     /** 刷新员工账号、角色、微信绑定和站点状态，返回当前后台用户 */
-    SysUser requireStaffUser(H5User user);
+    @Deprecated SysUser requireStaffUser(H5User user);
+
+    H5User requireWorkUser(H5User user, boolean adminOnly);
+    GasShift forceEndShiftForH5(H5User user, Long shiftId, String reason);
 
     /** 仅当前仍拥有站点管理员角色的员工可执行强制交班 */
-    SysUser requireStationAdminUser(H5User user);
+    @Deprecated SysUser requireStationAdminUser(H5User user);
 
     GasShift startShift(H5User user);
 

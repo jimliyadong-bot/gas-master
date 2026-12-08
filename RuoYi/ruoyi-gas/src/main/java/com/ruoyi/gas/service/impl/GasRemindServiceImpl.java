@@ -210,9 +210,10 @@ public class GasRemindServiceImpl implements IGasRemindService
         }
     }
 
-    /** 发送单条待发提醒（阶段3占位短信，阶段8接阿里云并写 gas_sms_log） */
+    /** 真实提醒模板/持久派发尚未接线时保持待发，不能借验证码通道发自由文本或伪报SENT。 */
     private void sendSingle(GasRemind remind)
     {
+        if (!smsSender.remindersEnabled()) return;
         try
         {
             GasBuyer buyer = buyerMapper.selectBuyerById(remind.getBuyerId());

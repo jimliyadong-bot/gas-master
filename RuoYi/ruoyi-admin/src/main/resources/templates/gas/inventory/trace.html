@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh" xmlns:th="http://www.thymeleaf.org" xmlns:shiro="http://www.pollix.at/thymeleaf/shiro">
+<head><th:block th:include="include :: header('完整消耗与待分摊追溯')" /></head>
+<body class="gray-bg">
+<div class="container-div"><div class="row">
+    <div class="col-sm-12 search-collapse"><form id="trace-form"><div class="select-list"><ul>
+        <li>订单号：<input name="orderNo" type="text" placeholder="完整订单号"/></li>
+        <li>气种：<select name="gasType"><option value="">全部</option><option value="CNG">CNG / m³</option><option value="LNG">LNG / kg</option></select></li>
+        <li>消费版本：<select name="accountingVersion"><option value="">全部</option><option value="1">历史映射</option><option value="2">完整消耗</option></select></li>
+        <li>待分摊：<select name="pendingOnly"><option value="">全部</option><option value="true">仅待分摊</option></select></li>
+        <li>发生日期：<input type="date" name="beginDate"/> 至 <input type="date" name="endDate"/></li>
+        <li><a class="btn btn-primary btn-rounded btn-sm" onclick="$.table.search()">搜索</a>
+            <a class="btn btn-warning btn-rounded btn-sm" onclick="$.form.reset()">重置</a></li>
+    </ul></div></form></div>
+    <div class="col-sm-12"><p class="alert alert-info">完整实际消耗 = 已分摊 + 待分摊。补货／正调整后补分摊不重复扣减消耗，也不改变原发生时间。CNG（m³）与 LNG（kg）分开核算。</p></div>
+    <div class="btn-group-sm" id="toolbar" role="group"><button type="button" class="btn btn-warning" th:if="${@gasStationAccess.allowed('gas:inventory:list','gas:inventory:query')}" data-gas-export="gas/inventory/trace/export" data-export-form="trace-form" data-export-name="完整消耗追溯">导出当前筛选</button></div>
+    <div class="col-sm-12 select-table table-striped"><table id="bootstrap-table"></table></div>
+</div></div>
+<th:block th:include="include :: footer" />
+<script th:src="@{/gas/management.js}"></script>
+<script th:inline="javascript">
+var prefix=ctx+'gas/inventory/trace';
+$(function(){ $.table.init({url:prefix+'/list',exportUrl:prefix+'/export',modalName:'完整消耗追溯',escape:true,sortName:'',columns:[
+    {field:'orderNo',title:'订单号'}, {field:'stationName',title:'站点'},
+    {field:'gasType',title:'气种'}, {field:'unit',title:'单位'},
+    {field:'accountingVersion',title:'消费版本',formatter:function(v){return v===1?'历史映射':'完整消耗';}},
+    {field:'actualQty',title:'完整实际消耗'}, {field:'allocatedQty',title:'已分摊'},
+    {field:'pendingQty',title:'待分摊'}, {field:'occurredAt',title:'原发生时间'},
+    {field:'totalLedgerId',title:'完整消耗流水ID'},
+    {title:'分摊事件',formatter:function(v,row){return '<a class="btn btn-info btn-xs" onclick="openTrace('+Number(row.orderId)+')">追溯</a>';}}
+]}); });
+function openTrace(id){$.modal.open('订单分摊追溯',prefix+'/'+id);}
+</script></body></html>

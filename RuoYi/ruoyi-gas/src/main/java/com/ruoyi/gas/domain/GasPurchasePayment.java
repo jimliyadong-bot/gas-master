@@ -43,6 +43,17 @@ public class GasPurchasePayment extends BaseEntity
     @Excel(name = "付款凭证")
     private String voucherUrl;
 
+    @Excel(name = "气种", readConverterExp = "CNG=CNG(m³),LNG=LNG(kg)")
+    private String gasType;
+    public String getGasType() { return gasType; }
+    public void setGasType(String value) { gasType = value; }
+    private Long stationId;
+    private Long buyerId;
+    public Long getStationId() { return stationId; }
+    public void setStationId(Long value) { stationId = value; }
+    public Long getBuyerId() { return buyerId; }
+    public void setBuyerId(Long value) { buyerId = value; }
+
     /** 批次号（联查） */
     @Excel(name = "批次号")
     private String batchNo;

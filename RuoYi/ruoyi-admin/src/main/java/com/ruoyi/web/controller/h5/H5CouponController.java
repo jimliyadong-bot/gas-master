@@ -29,6 +29,7 @@ public class H5CouponController extends BaseController
     private IH5OrderService orderService;
     @Autowired
     private GasMemberMapper memberMapper;
+    @Autowired private com.ruoyi.gas.identity.H5IdentitySessions identities;
 
     @GetMapping("/list")
     public AjaxResult list(@RequestParam(value = "status", required = false) String status)
@@ -50,6 +51,7 @@ public class H5CouponController extends BaseController
 
     private void requireActiveMember(H5User user)
     {
+        identities.consumer(user);
         if (user.getMemberId() == null) throw new ServiceException("非会员身份");
         GasMember member = memberMapper.selectMemberById(user.getMemberId());
         if (member == null || !"0".equals(member.getStatus()) || member.getPhone() == null || member.getPhone().isBlank())
