@@ -245,7 +245,7 @@ class GasM3VerificationIntegrationTest
     void realBrowserDecodesQrScansRestoresAndResolvesBothUnknownOutcomes() throws Exception {
         Fixture first=fixture(),second=fixture();GasOrder a=paid(first),b=paid(second);
         var output=java.nio.file.Files.createTempDirectory("gas-m3-browser-");
-        var root=java.nio.file.Path.of("..").toAbsolutePath().normalize().getParent();
+        var root=java.nio.file.Path.of("..").toAbsolutePath().normalize();
         Process child=new ProcessBuilder("node","tests/m3-live.acceptance.mjs").directory(root.resolve("h5").toFile())
                 .redirectErrorStream(true).redirectOutput(output.resolve("browser.log").toFile()).start();
         workersStopped=false;
