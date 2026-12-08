@@ -27,7 +27,7 @@
           :rules="[{ required: true, message: '请输入验证码' }]"
         >
           <template #button>
-            <van-button size="small" type="primary" :disabled="countdown > 0" :loading="sending" @click="onSend">
+            <van-button size="small" type="primary" plain class="code-btn" :disabled="countdown > 0" :loading="sending" @click="onSend">
               {{ countdown > 0 ? `${countdown}s 后重发` : '获取验证码' }}
             </van-button>
           </template>
@@ -37,11 +37,15 @@
         <van-button round block type="primary" native-type="submit" :loading="submitting">绑定</van-button>
       </div>
     </van-form>
-    <p class="tip">验证码5分钟内有效，请勿将验证码提供给他人。</p>
+    <div class="security-note">
+      <AppIcon name="shield" :size="16" />
+      <p>验证码5分钟内有效，请勿将验证码提供给他人。</p>
+    </div>
   </div>
 </template>
 
 <script setup>
+import AppIcon from '../components/AppIcon.vue'
 import { ref, onUnmounted } from 'vue'
 import { showToast } from 'vant'
 import { useRouter } from 'vue-router'
@@ -98,5 +102,20 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.submit { padding-top: 24px; }
+.submit { padding-top: 20px; }
+.code-btn { min-width: 96px; font-weight: 600; }
+.security-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 16px 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.security-note svg { color: var(--brand); flex-shrink: 0; }
 </style>

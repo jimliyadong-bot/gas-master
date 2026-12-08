@@ -14,10 +14,31 @@
     </van-empty>
     <van-pull-refresh v-else-if="access === 'ready'" v-model="refreshing" @refresh="onRefresh">
       <van-list v-model:loading="loading" v-model:error="loadError" error-text="订单加载失败，点击重试" :finished="finished" finished-text="没有更多了" @load="load">
-        <RouterLink v-for="o in orders" :key="o.orderNo" :to="`/order/${o.orderNo}`" class="order-card">
-          <div class="order-heading"><strong>{{ o.stationName || '加气站' }}</strong><span :class="['status', 'st-' + o.status]">{{ statusText(o.status) }}</span></div>
-          <div class="order-body"><div><span :class="o.gasType === 'CNG' ? 'gas-tag-cng' : 'gas-tag-lng'">{{ o.gasType }}</span><span class="gun-label">{{ o.gunNo }}号枪</span><p v-if="o.estVolume">预计 {{ o.estVolume }} {{ o.gasType === 'CNG' ? 'm³' : 'kg' }} · 仅供参考</p></div><div class="order-price"><small>应付 / 实付</small><strong class="amount">¥{{ o.payAmount }}</strong></div></div>
-          <div class="order-footer"><time>{{ o.createTime }}</time><span>查看详情 <AppIcon name="arrow" :size="14" /></span></div>
+        <RouterLink v-for="o in orders" :key="o.orderNo" :to="`/order/${o.orderNo}`" class="order-card" :class="'accent-' + o.status">
+          <div class="order-heading">
+            <div class="station-title">
+              <span class="station-dot" aria-hidden="true"></span>
+              <strong>{{ o.stationName || '加气站' }}</strong>
+            </div>
+            <span :class="['status', 'st-' + o.status]">{{ statusText(o.status) }}</span>
+          </div>
+          <div class="order-body">
+            <div class="order-spec">
+              <div class="spec-tags">
+                <span :class="o.gasType === 'CNG' ? 'gas-tag-cng' : 'gas-tag-lng'">{{ o.gasType }}</span>
+                <span class="gun-label">{{ o.gunNo }}号枪</span>
+              </div>
+              <p v-if="o.estVolume">预计 {{ o.estVolume }} {{ o.gasType === 'CNG' ? 'm³' : 'kg' }} · 仅供参考</p>
+            </div>
+            <div class="order-price">
+              <small>应付 / 实付</small>
+              <strong class="amount"><span class="yen">¥</span>{{ o.payAmount }}</strong>
+            </div>
+          </div>
+          <div class="order-footer">
+            <time>{{ o.createTime }}</time>
+            <span>查看详情 <AppIcon name="chevron" :size="14" /></span>
+          </div>
         </RouterLink>
         <van-empty v-if="finished && !orders.length" description="暂无订单" />
       </van-list>
@@ -123,22 +144,111 @@ async function onRefresh() {
 </script>
 
 <style scoped>
-.access-state { padding: 32px 16px; text-align: center; }
-.order-card { display: block; margin: 0 16px 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: white; color: var(--ink); text-decoration: none; }
-.order-heading, .order-body, .order-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.order-heading strong { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
-.status { flex-shrink: 0; padding: 4px 7px; font-size: 10px; border-radius: 6px; background: #f0f3f7; color: var(--muted); }
-.st-WAIT_PAY, .st-WAIT_CONFIRM { color: #a9681c; background: #fff3df; }
-.st-PAID { color: #138365; background: #e5f5ee; }
-.st-REFUNDING, .st-REFUNDED { color: #8a61ab; background: #f2ecf9; }
-.order-body { padding: 20px 0; }
-.order-body > div { min-width: 0; }
-.gun-label { font-size: 12px; margin-left: 7px; color: #5a718b; }
-.order-body p { color: var(--muted); font-size: 10px; line-height: 1.7; margin-top: 10px; }
-.order-price { text-align: right; }
+.access-state { padding: 36px 16px; text-align: center; }
+.order-card {
+  position: relative;
+  display: block;
+  margin: 0 16px 12px;
+  padding: 15px 16px 13px;
+  border: 1px solid rgba(15, 31, 56, 0.06);
+  border-left: 3.5px solid #cbd5e1;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+  box-shadow: var(--shadow-sm);
+  transition: transform 0.14s ease, box-shadow 0.16s ease;
+}
+.order-card:active { transform: scale(0.985); }
+.accent-PAID { border-left-color: var(--gas-cng); }
+.accent-WAIT_PAY, .accent-WAIT_CONFIRM { border-left-color: #e59326; }
+.accent-REFUNDING, .accent-REFUNDED { border-left-color: var(--gas-lng); }
+.accent-COMPLETED { border-left-color: var(--brand); }
+
+.order-heading, .order-body, .order-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.station-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.station-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand);
+  flex-shrink: 0;
+}
+.order-heading strong {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.status {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: #eff3f8;
+  color: var(--muted);
+}
+.st-WAIT_PAY, .st-WAIT_CONFIRM { color: #a95f08; background: var(--amber-bg); }
+.st-PAID { color: #057a55; background: var(--gas-cng-bg); }
+.st-COMPLETED { color: var(--brand-deep); background: var(--brand-soft); }
+.st-REFUNDING, .st-REFUNDED { color: #5b46e8; background: var(--gas-lng-bg); }
+
+.order-body { padding: 14px 0 13px; }
+.order-spec { min-width: 0; }
+.spec-tags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gun-label {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f2f5fa;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.order-spec p {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  margin-top: 8px;
+}
+.order-price { text-align: right; flex-shrink: 0; }
 .order-price small, .order-price strong { display: block; }
-.order-price small { font-size: 10px; color: var(--muted); margin-bottom: 6px; }
-.order-price strong { font-size: 24px; letter-spacing: -.04em; overflow-wrap: anywhere; }
-.order-footer { border-top: 1px solid var(--line); padding-top: 12px; font-size: 10px; color: var(--muted); }
-.order-footer span { display: flex; align-items: center; gap: 5px; color: var(--brand-deep); }
+.order-price small { font-size: 10px; color: var(--muted); margin-bottom: 3px; }
+.order-price strong {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+.order-price .yen { font-size: 14px; font-weight: 700; margin-right: 1px; }
+
+.order-footer {
+  border-top: 1px solid #eef2f8;
+  padding-top: 10px;
+  font-size: 11px;
+  color: var(--muted-2);
+}
+.order-footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--brand-deep);
+  font-weight: 600;
+}
 </style>

@@ -7,30 +7,32 @@
     <template v-else>
       <PageIntro icon="station" eyebrow="REFUEL YOUR JOURNEY" title="选好枪号，轻松加气" description="请先核对所在站点与枪号，再填写加气金额。" />
       <div class="steps-strip"><b>01 选择枪号</b><i></i><span>02 输入金额</span><i></i><span>03 确认付款</span></div>
+
       <van-cell-group inset title="选择枪">
         <van-radio-group v-model="gunId" direction="horizontal" class="guns" @change="onGunChange">
-          <van-radio v-for="g in station.guns" :key="g.gunId" :name="g.gunId" :disabled="!g.unitPrice">
+          <van-radio v-for="g in station.guns" :key="g.gunId" :name="g.gunId" :disabled="!g.unitPrice"
+                     :class="g.gasType === 'LNG' ? 'gun-lng' : 'gun-cng'">
             {{ g.gasType }} {{ g.gunNo }} 号枪
             <span class="price">{{ g.unitPrice ? `¥${g.unitPrice}/${g.gasType === 'CNG' ? 'm³' : 'kg'}` : '未定价' }}</span>
           </van-radio>
         </van-radio-group>
       </van-cell-group>
 
-      <van-cell-group inset title="输入金额">
+      <van-cell-group inset title="输入金额" class="amount-card">
         <van-field v-model="amount" type="number" label="金额" placeholder="请输入加气金额（元）"
-                   @input="debouncedPreview">
-          <template #right-icon><span>元</span></template>
+                   class="amount-input" @input="debouncedPreview">
+          <template #right-icon><span class="unit-badge">元</span></template>
         </van-field>
       </van-cell-group>
 
       <div v-if="previewLoading" class="preview-loading" role="status"><van-loading size="18">正在核算金额…</van-loading></div>
       <div v-if="preview" class="preview">
-        <van-cell-group inset>
+        <van-cell-group inset title="费用明细">
           <van-cell title="单价" :value="`¥${preview.unitPrice}`" />
-          <van-cell title="预计气量" :value="`${preview.estVolume} ${preview.gasType === 'CNG' ? 'm³' : 'kg'}`" />
+          <van-cell title="预计气量" :value="`${preview.estVolume} ${preview.gasType === 'CNG' ? 'm³' : 'kg'}`" value-class="volume-value" />
           <van-cell title="优惠券" :value="couponText" :is-link="preview.coupons.length > 0" @click="showCoupons = preview.coupons.length > 0" />
-          <van-cell title="优惠" :value="`-¥${preview.discountAmount}`" />
-          <van-cell title="应付" :value="`¥${preview.payAmount}`" value-class="amount" />
+          <van-cell title="优惠" :value="`-¥${preview.discountAmount}`" value-class="discount-value" />
+          <van-cell title="应付" :value="`¥${preview.payAmount}`" value-class="amount" class="pay-total-cell" />
         </van-cell-group>
         <div class="tip">预计气量按原价计算，仅供参考；每单最多使用一张优惠券</div>
       </div>
@@ -39,13 +41,13 @@
         <van-nav-bar title="选择优惠券" />
         <van-cell-group>
           <van-cell title="不使用优惠券" @click="chooseCoupon(null)">
-            <template #right-icon><van-icon v-if="!selectedCouponId" name="success" color="#1989fa" /></template>
+            <template #right-icon><van-icon v-if="!selectedCouponId" name="success" color="#1b6ef3" /></template>
           </van-cell>
           <van-cell v-for="coupon in preview?.coupons || []" :key="coupon.couponId"
                     :title="`${coupon.templateName} ¥${coupon.faceValue}`"
                     :label="`${Number(coupon.thresholdAmount) > 0 ? `满${coupon.thresholdAmount}元 · ` : ''}${coupon.expireAt}到期`"
                     @click="chooseCoupon(coupon.couponId)">
-            <template #right-icon><van-icon v-if="selectedCouponId === coupon.couponId" name="success" color="#1989fa" /></template>
+            <template #right-icon><van-icon v-if="selectedCouponId === coupon.couponId" name="success" color="#1b6ef3" /></template>
           </van-cell>
         </van-cell-group>
       </van-popup>
@@ -190,7 +192,25 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.preview { margin-top: 18px; }
-.preview-loading { padding: 20px; text-align: center; }
-:deep(.van-cell__value.amount) { font-size: 24px; font-weight: 700; }
+.amount-input :deep(.van-field__control) {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.unit-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+.preview { margin-top: 6px; }
+.preview-loading { padding: 18px; text-align: center; }
+.pay-total-cell { background: #fbfdff; }
+:deep(.van-cell__value.volume-value) { color: var(--brand-deep); font-weight: 700; }
+:deep(.van-cell__value.discount-value) { color: var(--gas-cng); font-weight: 700; }
+:deep(.van-cell__value.amount) { font-size: 24px; font-weight: 800; letter-spacing: -0.03em; }
 </style>

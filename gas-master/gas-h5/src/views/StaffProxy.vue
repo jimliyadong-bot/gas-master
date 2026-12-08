@@ -1,37 +1,44 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="会员码代下单" left-arrow @click-left="$router.push('/staff')" />
-    <PageIntro icon="scan" tone="green" eyebrow="ASSISTED ORDER" title="识别会员，协助下单" description="扫码或输入会员码，创建后仍需司机确认并付款。" />
-    <div class="steps-strip"><b>01 识别会员</b><i></i><span>02 核对金额</span><i></i><span>03 司机确认</span></div>
+    <PageIntro icon="scan" tone="green" eyebrow="ASSISTED ORDER" title="识别会员，协助下单" description="扫码或输入会员码，创建后仍需司机确认并付款。" compact />
+    <div class="steps-strip steps-strip--staff"><b>01 识别会员</b><i></i><span>02 核对金额</span><i></i><span>03 司机确认</span></div>
+
     <van-cell-group inset title="司机会员码">
-      <van-field v-model.trim="token" label="会员码" placeholder="微信扫码或手动输入32位码" maxlength="32" />
+      <van-field v-model.trim="token" label="会员码" placeholder="微信扫码或手动输入32位码" maxlength="32" class="mono-field" />
     </van-cell-group>
     <div class="actions">
-      <van-button block round type="primary" plain @click="onScan">微信扫一扫</van-button>
-      <van-button block round type="primary" :disabled="token.length !== 32" :loading="loading" @click="inspect">识别会员并选枪</van-button>
+      <div class="scan-btn-row">
+        <van-button block round type="primary" plain class="staff-outline-btn" @click="onScan">微信扫一扫</van-button>
+        <van-button block round type="primary" class="staff-primary-btn" :disabled="token.length !== 32" :loading="loading" @click="inspect">识别会员并选枪</van-button>
+      </div>
     </div>
 
     <template v-if="info">
-      <van-cell-group inset title="会员与站点">
+      <van-cell-group inset title="会员与站点" class="verified-card">
         <van-cell title="会员手机号" :value="info.memberPhone" />
         <van-cell title="下单站点" :value="info.stationName" />
       </van-cell-group>
       <van-cell-group inset title="选择枪">
         <van-radio-group v-model="gunId" class="guns">
           <van-radio v-for="g in info.guns" :key="g.gunId" :name="g.gunId" :disabled="!g.enabled">
-            {{ g.gasType }} {{ g.gunNo }}号枪（{{ g.unitPrice ? `¥${g.unitPrice}` : '未定价' }}）
+            {{ g.gasType }} {{ g.gunNo }}号枪
+            <span class="price">{{ g.unitPrice ? `¥${g.unitPrice}` : '未定价' }}</span>
           </van-radio>
         </van-radio-group>
       </van-cell-group>
       <van-cell-group inset title="订单金额">
-        <van-field v-model="amount" type="number" label="金额" placeholder="请输入金额"><template #right-icon>元</template></van-field>
+        <van-field v-model="amount" type="number" label="金额" placeholder="请输入金额" class="amount-field">
+          <template #right-icon><span class="unit-pill">元</span></template>
+        </van-field>
       </van-cell-group>
       <div class="actions">
-        <van-button block round type="primary" :loading="submitting" @click="submit">创建待司机确认订单</van-button>
+        <van-button block round type="primary" class="staff-primary-btn" :loading="submitting" @click="submit">创建待司机确认订单</van-button>
       </div>
     </template>
-    <van-empty v-if="created" :description="`订单 ${created.orderNo} 已创建，等待司机在H5确认并支付`">
-      <van-button round type="primary" size="small" @click="$router.replace('/staff')">返回工作台</van-button>
+
+    <van-empty v-if="created" class="completed-empty" :description="`订单 ${created.orderNo} 已创建，等待司机在H5确认并支付`">
+      <van-button round type="primary" size="small" class="staff-primary-btn" @click="$router.replace('/staff')">返回工作台</van-button>
     </van-empty>
   </div>
 </template>
@@ -111,3 +118,47 @@ async function submit() {
   } finally { submitting.value = false }
 }
 </script>
+
+<style scoped>
+.scan-btn-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.staff-primary-btn {
+  background: linear-gradient(135deg, #129c7c 0%, #0a6d57 100%) !important;
+  box-shadow: var(--shadow-staff) !important;
+}
+.staff-outline-btn {
+  background: var(--staff-soft) !important;
+  border-color: var(--staff-border) !important;
+  color: var(--staff-deep) !important;
+}
+.mono-field :deep(.van-field__control) {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+}
+.verified-card { border-color: var(--staff-border); }
+.amount-field :deep(.van-field__control) {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.unit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--staff-soft);
+  color: var(--staff-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+.completed-empty {
+  border-color: var(--staff-border);
+  background: #f3fbf8;
+}
+@media (max-width: 340px) {
+  .scan-btn-row { grid-template-columns: 1fr; }
+}
+</style>

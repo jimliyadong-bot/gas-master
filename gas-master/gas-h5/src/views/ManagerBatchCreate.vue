@@ -1,8 +1,8 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="新建采购批次" left-arrow @click-left="$router.push('/manager')" />
-    <PageIntro icon="order" eyebrow="NEW PURCHASE" title="记录一笔本站采购" description="先建立采购批次，再按实际到货分次补货。" />
-    <div class="steps-strip"><b>01 录入采购</b><i></i><span>02 本人确认</span><i></i><span>03 登记到货</span></div>
+    <PageIntro icon="order" tone="navy" eyebrow="NEW PURCHASE" title="记录一笔本站采购" description="先建立采购批次，再按实际到货分次补货。" compact />
+    <div class="steps-strip steps-strip--manager"><b>01 录入采购</b><i></i><span>02 本人确认</span><i></i><span>03 登记到货</span></div>
     <van-notice-bar wrapable :scrollable="false" text="建立批次不增加库存；请在批次下登记实际补货。累计到货不得超过采购数量。" />
     <van-empty v-if="error" image="error" :description="error"><van-button plain :disabled="submitting" @click="initialize">重新加载</van-button></van-empty>
     <template v-else-if="ready">
@@ -14,12 +14,16 @@
           <van-field v-model="fields.purchaseDate" label="采购日期" type="date" :rules="[{ required: true, message: '请选择采购日期' }]" />
           <van-field v-model="fields.qty" label="采购数量" type="number" :placeholder="`数量（${unit}），最多两位小数`" :rules="[{ validator: v => positiveDecimal(v, 12, 2), message: '请输入大于0且最多两位小数的数量' }]" />
           <van-field v-model="fields.unitPrice" label="采购单价" type="number" placeholder="最多四位小数" :rules="[{ validator: v => positiveDecimal(v, 6, 4), message: '请输入有效采购单价' }]" />
-          <van-cell title="采购金额" :value="amount ? `¥${amount}` : '请填写有效数量及单价'" :value-class="amount ? 'amount' : ''" />
+          <van-cell title="采购金额" class="total-amount-cell" :value="amount ? `¥${amount}` : '请填写有效数量及单价'" :value-class="amount ? 'amount' : ''" />
           <van-field v-model="fields.remark" label="备注" type="textarea" maxlength="500" show-word-limit />
         </van-cell-group>
-        <div class="actions"><van-button v-if="!completedId" block round type="primary" native-type="submit" :loading="submitting">{{ pending ? '重试原提交' : '核对并建立批次' }}</van-button></div>
+        <div class="actions">
+          <van-button v-if="!completedId" block round type="primary" class="manager-submit-btn" native-type="submit" :loading="submitting">{{ pending ? '重试原提交' : '核对并建立批次' }}</van-button>
+        </div>
       </van-form>
-      <van-empty v-if="completedId" description="采购批次已建立，尚未入库"><van-button type="primary" @click="$router.replace(`/manager/batches/${completedId}`)">查看批次并补货</van-button></van-empty>
+      <van-empty v-if="completedId" class="completed-empty" description="采购批次已建立，尚未入库">
+        <van-button round type="primary" class="manager-submit-btn" @click="$router.replace(`/manager/batches/${completedId}`)">查看批次并补货</van-button>
+      </van-empty>
     </template>
   </div>
 </template>
@@ -100,5 +104,14 @@ onUnmounted(() => { alive = false; window.removeEventListener('storage', storage
 </script>
 
 <style scoped>
-:deep(.van-cell__value.amount) { font-size: 21px; font-weight: 700; }
+.total-amount-cell { background: #f8faff; }
+:deep(.van-cell__value.amount) { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+.manager-submit-btn {
+  background: linear-gradient(135deg, #2d4b8c 0%, #172a57 100%) !important;
+  box-shadow: var(--shadow-manager) !important;
+}
+.completed-empty {
+  border-color: var(--manager-border);
+  background: #f4f7fd;
+}
 </style>

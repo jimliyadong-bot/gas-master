@@ -1,45 +1,51 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="扫码核销" left-arrow @click-left="$router.push('/staff')" />
-    <PageIntro icon="scan" tone="green" eyebrow="ORDER VERIFICATION" title="先核验，再确认实际量" description="核验不扣库存；加气后在核验有效期内按实际量完成。" />
-    <div class="steps-strip"><b>01 扫码核验</b><i></i><span>02 实际加气</span><i></i><span>03 完成核销</span></div>
+    <PageIntro icon="scan" tone="green" eyebrow="ORDER VERIFICATION" title="先核验，再确认实际量" description="核验不扣库存；加气后在核验有效期内按实际量完成。" compact />
+    <div class="steps-strip steps-strip--staff"><b>01 扫码核验</b><i></i><span>02 实际加气</span><i></i><span>03 完成核销</span></div>
     <van-notice-bar v-if="fatal" color="#b91c1c" :text="fatal" wrapable />
+
     <van-cell-group inset title="司机核销码">
-      <van-field v-model.trim="token" label="动态码" placeholder="微信扫码或手动输入32位码" maxlength="32" :disabled="busy || !!fatal" />
+      <van-field v-model.trim="token" label="动态码" placeholder="微信扫码或手动输入32位码" maxlength="32" class="mono-field" :disabled="busy || !!fatal" />
     </van-cell-group>
     <div class="actions">
-      <van-button block round type="primary" plain :disabled="busy || !!fatal" @click="onScan">微信扫一扫</van-button>
-      <van-button block round type="primary" :disabled="busy || !!fatal || token.length !== 32" :loading="loading" @click="inspect">扫码核验订单</van-button>
+      <div class="scan-btn-row">
+        <van-button block round type="primary" plain class="staff-outline-btn" :disabled="busy || !!fatal" @click="onScan">微信扫一扫</van-button>
+        <van-button block round type="primary" class="staff-primary-btn" :disabled="busy || !!fatal || token.length !== 32" :loading="loading" @click="inspect">扫码核验订单</van-button>
+      </div>
       <van-button v-if="route.query.orderNo" block round plain :disabled="busy || !!fatal" @click="recover">恢复／查询本单结果</van-button>
     </div>
+
     <van-cell-group inset title="本班已核验订单 · 刷新或断线后可恢复">
       <van-cell title="刷新本班记录" is-link :clickable="!busy" @click="loadOpen(1)" />
       <van-cell v-for="row in openRows" :key="row.orderNo" :title="row.orderNo" :label="`${row.gasType} / ${row.gunNo}号枪 · ${row.verificationStatus === 'COMPLETED' ? '已完成，可查询回执' : '截止 ' + deadline(row.expiresAtMillis)}`" is-link @click="selectOpen(row)" />
       <van-cell v-if="openPage > 1" title="上一页" is-link @click="loadOpen(openPage - 1)" />
       <van-cell v-if="hasMore" title="下一页" is-link @click="loadOpen(openPage + 1)" />
     </van-cell-group>
+
     <template v-if="order">
-      <van-cell-group inset title="已核验，请与司机核对">
+      <van-cell-group inset title="已核验，请与司机核对" class="verified-card">
         <van-cell title="订单号" :value="order.orderNo" />
         <van-cell title="站点/枪号" :value="`${order.stationName} / ${order.gunNo}号枪`" />
         <van-cell title="会员手机号" :value="order.memberPhone || '-'" />
-        <van-cell title="实付金额" :value="`¥${order.payAmount}`" />
+        <van-cell title="实付金额" :value="`¥${order.payAmount}`" value-class="amount" />
         <van-cell title="预计气量" label="仅供参考，请填写实际量" :value="`${order.estVolume} ${unit}`" />
         <van-cell title="核验截止" :value="deadline(order.expiresAtMillis)" label="刷新页面不续期；交班后须重新扫码" />
       </van-cell-group>
       <van-notice-bar v-if="pending" text="已有提交记录：保留原实际量，重试不会重复记账。也可查询服务器结果。" wrapable />
       <van-notice-bar v-if="draftError" :text="draftError" wrapable />
-      <van-cell-group inset title="实际加气量">
-        <van-field v-model="actualVolume" type="number" label="确认量" placeholder="请输入实际加气量" :disabled="busy || !!pending || !!draftError">
-          <template #right-icon>{{ unit }}</template>
+      <van-cell-group inset title="实际加气量" class="volume-card">
+        <van-field v-model="actualVolume" type="number" label="确认量" placeholder="请输入实际加气量" class="volume-field" :disabled="busy || !!pending || !!draftError">
+          <template #right-icon><span class="unit-pill">{{ unit }}</span></template>
         </van-field>
       </van-cell-group>
       <div class="actions">
-        <van-button block round type="primary" :loading="submitting" :disabled="busy || !!fatal || !!draftError" @click="submit">{{ pending ? '按原实际量重试完成' : '在线完成核销' }}</van-button>
+        <van-button block round type="primary" class="staff-primary-btn" :loading="submitting" :disabled="busy || !!fatal || !!draftError" @click="submit">{{ pending ? '按原实际量重试完成' : '在线完成核销' }}</van-button>
       </div>
     </template>
-    <van-empty v-if="completed" :description="`核销完成，实际量 ${completed.actualVolume} ${completed.gasType === 'CNG' ? 'm³' : 'kg'} 已记账`">
-      <van-button round type="primary" size="small" @click="$router.replace('/staff')">返回工作台</van-button>
+
+    <van-empty v-if="completed" class="completed-empty" :description="`核销完成，实际量 ${completed.actualVolume} ${completed.gasType === 'CNG' ? 'm³' : 'kg'} 已记账`">
+      <van-button round type="primary" size="small" class="staff-primary-btn" @click="$router.replace('/staff')">返回工作台</van-button>
     </van-empty>
   </div>
 </template>
@@ -206,3 +212,49 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => { live = false; sequence++; window.removeEventListener('storage', storageChanged) })
 </script>
+
+<style scoped>
+.scan-btn-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.staff-primary-btn {
+  background: linear-gradient(135deg, #129c7c 0%, #0a6d57 100%) !important;
+  box-shadow: var(--shadow-staff) !important;
+}
+.staff-outline-btn {
+  background: var(--staff-soft) !important;
+  border-color: var(--staff-border) !important;
+  color: var(--staff-deep) !important;
+}
+.mono-field :deep(.van-field__control) {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 13px;
+}
+.verified-card {
+  border-color: var(--staff-border);
+}
+.volume-field :deep(.van-field__control) {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--staff-deep);
+}
+.unit-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  background: var(--staff-soft);
+  color: var(--staff-deep);
+  font-size: 12px;
+  font-weight: 700;
+}
+.completed-empty {
+  border-color: var(--staff-border);
+  background: #f3fbf8;
+}
+@media (max-width: 340px) {
+  .scan-btn-row { grid-template-columns: 1fr; }
+}
+</style>

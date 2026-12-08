@@ -1,6 +1,6 @@
 <template>
-  <section class="page-intro" :class="{ 'page-intro--compact': compact }">
-    <span class="intro-icon" :class="`tone-${tone}`"><AppIcon :name="icon" :size="24" /></span>
+  <section class="page-intro" :class="[`page-intro--${tone}`, { 'page-intro--compact': compact }]">
+    <span class="intro-icon" :class="`tone-${tone}`"><AppIcon :name="icon" :size="22" /></span>
     <div class="intro-copy">
       <p v-if="eyebrow" class="eyebrow">{{ eyebrow }}</p>
       <h1>{{ title }}</h1>

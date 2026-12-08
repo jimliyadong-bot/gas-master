@@ -3,25 +3,40 @@
     <van-nav-bar title="采购批次与补货" left-arrow @click-left="$router.push('/manager')" />
     <van-empty v-if="error" image="error" :description="error"><van-button plain :disabled="submitting" @click="initialize">重新加载</van-button></van-empty>
     <template v-if="batch && !error">
-      <PageIntro icon="stock" eyebrow="PURCHASE & RECEIPTS" title="每次到货，清晰入账" :description="`${batch.stationName} · ${batch.gasType}采购批次`" compact />
-      <section class="surface quota-card"><span class="surface-label">剩余可到货额度</span><strong>{{ formatQuantity(remaining) }}<small>{{ unit }}</small></strong><p>累计到货 {{ batch.receivedQty }} / 采购 {{ batch.qty }} {{ unit }}</p></section>
+      <PageIntro icon="stock" tone="navy" eyebrow="PURCHASE & RECEIPTS" title="每次到货，清晰入账" :description="`${batch.stationName} · ${batch.gasType}采购批次`" compact />
+
+      <section class="quota-card">
+        <div class="quota-card__top">
+          <span class="quota-label">剩余可到货额度</span>
+          <span class="quota-gas">{{ batch.gasType }}</span>
+        </div>
+        <strong>{{ formatQuantity(remaining) }}<small>{{ unit }}</small></strong>
+        <div class="quota-bar">
+          <span :style="{ width: `${Math.min(100, Math.max(0, Number(batch.qty) > 0 ? Math.round((Number(batch.receivedQty) / Number(batch.qty)) * 100) : 0))}%` }"></span>
+        </div>
+        <p>累计到货 {{ batch.receivedQty }} / 采购 {{ batch.qty }} {{ unit }}</p>
+      </section>
+
       <van-cell-group inset title="采购批次">
         <van-cell title="批次号" :value="batch.batchNo" />
         <van-cell title="站点 / 采购商" :value="`${batch.stationName} / ${batch.buyerName}`" />
         <van-cell title="气种 / 采购日期" :value="`${batch.gasType} / ${batch.purchaseDate}`" />
         <van-cell title="采购数量" :value="`${batch.qty} ${unit}`" />
         <van-cell title="累计到货" :value="`${batch.receivedQty} ${unit}`" />
-        <van-cell title="剩余可到货额度" :value="`${formatQuantity(remaining)} ${unit}`" />
+        <van-cell title="剩余可到货额度" :value="`${formatQuantity(remaining)} ${unit}`" value-class="quota-value" />
         <van-cell title="采购单价 / 金额" :value="`¥${batch.unitPrice} / ¥${batch.amount}`" />
         <van-cell title="备注" :value="batch.remark || '-'" />
       </van-cell-group>
+
       <van-cell-group inset title="本站该气种库存">
         <van-cell title="可用 / 预占" :value="inventory ? `${inventory.available} / ${inventory.reserved} ${unit}` : '尚未入库'" />
         <van-cell v-if="inventory" title="累计实际消耗" :value="`${inventory.consumed} ${unit}`" />
       </van-cell-group>
+
       <van-notice-bar wrapable text="累计到货不得超过采购数量；销售消耗不会恢复到货额度。超出部分请另建采购批次。" />
       <van-notice-bar v-if="pending" wrapable text="存在结果未确认的补货，内容已锁定。请重试原提交，不要重新录入；服务端保证只入库一次。" />
       <van-notice-bar v-if="savedReceiptId" class="notice-success" role="status" wrapable :text="`补货已成功，入库记录 #${savedReceiptId}。无需后台审核。`" />
+
       <van-form v-if="ready && (remaining > 0 || pending)" @submit="submit" :disabled="submitting || pending || needsRefresh">
         <van-cell-group inset title="本次补货">
           <van-field v-model="fields.qty" type="number" label="到货数量" :placeholder="`请输入本次实际到货（${unit}）`" :rules="[{ validator: v => positiveDecimal(v, 12, 2), message: '请输入大于0且最多两位小数的数量' }]" />
@@ -30,11 +45,15 @@
           </van-field>
           <van-field v-model="fields.remark" type="textarea" label="备注" maxlength="500" show-word-limit />
         </van-cell-group>
-        <div class="actions"><van-button block round type="primary" native-type="submit" :loading="submitting" :disabled="needsRefresh">{{ pending ? '重试原补货提交' : '核对并提交入库' }}</van-button></div>
+        <div class="actions">
+          <van-button block round type="primary" class="manager-submit-btn" native-type="submit" :loading="submitting" :disabled="needsRefresh">{{ pending ? '重试原补货提交' : '核对并提交入库' }}</van-button>
+        </div>
       </van-form>
       <van-empty v-else-if="ready && !pending" description="本批次已无可到货额度；新的补货请另建批次" />
-      <div class="actions"><van-button block plain :loading="loading" @click="refresh">刷新批次与入库记录</van-button></div>
+
+      <div class="actions"><van-button block round plain :loading="loading" @click="refresh">刷新批次与入库记录</van-button></div>
       <van-notice-bar v-if="refreshError" wrapable :text="refreshError" />
+
       <van-cell-group inset title="分次到货记录">
         <van-cell v-for="receipt in receipts" :key="receipt.receiptId" :title="`${receipt.qty} ${unit} · ${receipt.receivedAt}`"
           :label="`操作人：${receipt.createBy} · 余量 ${receipt.remain} ${unit}${receipt.remark ? ' · ' + receipt.remark : ''}`" />
@@ -159,9 +178,67 @@ onUnmounted(() => { alive = false; listSequence++; refreshSequence++; window.rem
 </script>
 
 <style scoped>
-.quota-card { padding: 22px; background: linear-gradient(120deg, #edf5ff, white); border-color: #dbe7f6; }
-.quota-card > strong { display: block; color: var(--brand-deep); font-size: 32px; letter-spacing: -.04em; margin: 8px 0 12px; overflow-wrap: anywhere; }
-.quota-card small { font-size: 13px; font-weight: 400; margin-left: 6px; }
-.quota-card p { color: var(--muted); font-size: 11px; line-height: 1.8; }
-.time-input { width: 100%; max-width: 100%; min-width: 0; min-height: 30px; border: 0; background: transparent; font: inherit; font-size: 14px; color: inherit; }
+.quota-card {
+  margin: 0 16px 14px;
+  padding: 20px 18px;
+  border-radius: 20px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #101d3a 0%, #20376c 60%, #2d4d91 100%);
+  box-shadow: 0 12px 28px rgba(16, 29, 58, 0.25);
+}
+.quota-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.quota-label { font-size: 12px; color: rgba(255, 255, 255, 0.78); }
+.quota-gas {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+}
+.quota-card > strong {
+  display: block;
+  color: #ffffff;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 8px 0 12px;
+  overflow-wrap: anywhere;
+}
+.quota-card small { font-size: 14px; font-weight: 600; margin-left: 6px; color: rgba(255, 255, 255, 0.8); }
+.quota-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+  margin-bottom: 9px;
+}
+.quota-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5ef2be 0%, #22c55e 100%);
+}
+.quota-card p { color: rgba(255, 255, 255, 0.82); font-size: 11.5px; line-height: 1.5; }
+:deep(.van-cell__value.quota-value) { color: var(--manager); font-weight: 700; }
+.manager-submit-btn {
+  background: linear-gradient(135deg, #2d4b8c 0%, #172a57 100%) !important;
+  box-shadow: var(--shadow-manager) !important;
+}
+.time-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  color: var(--ink);
+}
 </style>

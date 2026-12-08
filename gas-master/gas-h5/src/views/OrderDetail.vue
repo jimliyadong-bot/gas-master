@@ -3,17 +3,43 @@
     <van-nav-bar title="订单详情" left-arrow @click-left="$router.back()" />
     <van-notice-bar v-if="fatal" :text="fatal" wrapable />
     <template v-if="order">
-      <PageIntro icon="order" eyebrow="ORDER DETAILS" :title="orderHeadline" :description="`${order.stationName} · ${order.gasType} · ${order.gunNo}号枪`" compact />
-      <section class="surface amount-summary"><span>应付 / 实付金额</span><strong class="amount"><small>¥</small>{{ order.payAmount }}</strong><p>原价 ¥{{ order.orderAmount }} <span>·</span> 优惠 ¥{{ order.discountAmount || 0 }}</p></section>
+      <section class="order-hero" :class="'hero-' + order.status">
+        <div class="order-hero__glow" aria-hidden="true"></div>
+        <div class="order-hero__top">
+          <span class="order-hero__eyebrow">ORDER DETAILS</span>
+          <span class="order-hero__chip">{{ order.gasType }} · {{ order.gunNo }}号枪</span>
+        </div>
+        <h1>{{ orderHeadline }}</h1>
+        <p class="order-hero__station">{{ order.stationName }} · {{ order.gasType }} · {{ order.gunNo }}号枪</p>
+        <div class="amount-summary">
+          <span>应付 / 实付金额</span>
+          <strong class="amount"><small>¥</small>{{ order.payAmount }}</strong>
+          <p>原价 ¥{{ order.orderAmount }} <span>·</span> 优惠 ¥{{ order.discountAmount || 0 }}</p>
+        </div>
+      </section>
+
       <van-notice-bar v-if="order.status === 'WAIT_CONFIRM'" type="warning"
                       text="加气员已为您代下单，请核对站点、枪号和金额；确认后才进入支付。" />
+
       <!-- 待使用：核销码 -->
       <div v-if="order.status === 'PAID' && !refundBlocked" class="token-card">
-        <div class="token-symbol"><AppIcon name="shield" :size="30" /></div>
-        <div class="token-title">请向加气员出示核销码</div>
-        <DynamicQr :value="token?.token" :expires-at="token?.expireAtMillis" label="订单核销动态二维码" />
-        <div class="token-countdown">
-          <van-count-down :key="countdownKey" :time="countdownMs" format="ss 秒后刷新" @finish="onCountdownFinish" />
+        <div class="token-card__header token-card__header--verify">
+          <div class="token-header-left">
+            <div class="token-symbol"><AppIcon name="shield" :size="20" /></div>
+            <div>
+              <div class="token-title">请向加气员出示核销码</div>
+              <div class="token-subtitle">动态加密核销凭据 · 实时防伪</div>
+            </div>
+          </div>
+          <span class="token-card__badge"><i class="token-card__dot" aria-hidden="true"></i>待使用</span>
+        </div>
+        <div class="token-card__divider" aria-hidden="true"></div>
+        <div class="token-card__body">
+          <DynamicQr :value="token?.token" :expires-at="token?.expireAtMillis" label="订单核销动态二维码" />
+          <div class="token-countdown">
+            <AppIcon name="clock" :size="14" />
+            <van-count-down :key="countdownKey" :time="countdownMs" format="ss 秒后刷新" @finish="onCountdownFinish" />
+          </div>
         </div>
       </div>
 
@@ -62,13 +88,13 @@
         <van-nav-bar title="选择优惠券" />
         <van-cell-group>
           <van-cell title="不使用优惠券" @click="selectedCouponId = null; showCoupons = false">
-            <template #right-icon><van-icon v-if="!selectedCouponId" name="success" color="#1989fa" /></template>
+            <template #right-icon><van-icon v-if="!selectedCouponId" name="success" color="#1b6ef3" /></template>
           </van-cell>
           <van-cell v-for="coupon in coupons" :key="coupon.couponId"
                     :title="`${coupon.templateName} ¥${coupon.faceValue}`"
                     :label="`${Number(coupon.thresholdAmount) > 0 ? `满${coupon.thresholdAmount}元 · ` : ''}${coupon.expireAt}到期`"
                     @click="selectedCouponId = coupon.couponId; showCoupons = false">
-            <template #right-icon><van-icon v-if="selectedCouponId === coupon.couponId" name="success" color="#1989fa" /></template>
+            <template #right-icon><van-icon v-if="selectedCouponId === coupon.couponId" name="success" color="#1b6ef3" /></template>
           </van-cell>
         </van-cell-group>
       </van-popup>
@@ -440,10 +466,106 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.amount-summary { text-align: center; padding: 24px 18px; }
-.amount-summary > span { font-size: 12px; color: var(--muted); }
-.amount-summary > strong { display: block; font-size: 36px; letter-spacing: -.04em; margin: 8px 0 12px; overflow-wrap: anywhere; }
-.amount-summary small { font-size: 20px; margin-right: 4px; }
-.amount-summary p { color: var(--muted); font-size: 11px; line-height: 1.7; }
+.order-hero {
+  position: relative;
+  overflow: hidden;
+  margin: 12px 16px 14px;
+  padding: 18px 18px 16px;
+  border-radius: 22px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #0d326d 0%, #1a62db 100%);
+  box-shadow: 0 12px 28px rgba(17, 74, 184, 0.24);
+}
+.hero-PAID {
+  background: linear-gradient(135deg, #06392f 0%, #0d7a62 100%);
+  box-shadow: 0 12px 28px rgba(9, 92, 74, 0.24);
+}
+.hero-WAIT_PAY, .hero-WAIT_CONFIRM {
+  background: linear-gradient(135deg, #8c4807 0%, #cf7412 100%);
+  box-shadow: 0 12px 28px rgba(169, 95, 8, 0.24);
+}
+.hero-REFUNDING, .hero-REFUNDED {
+  background: linear-gradient(135deg, #322473 0%, #5c46d8 100%);
+  box-shadow: 0 12px 28px rgba(77, 58, 209, 0.24);
+}
+.hero-CLOSED {
+  background: linear-gradient(135deg, #2e3b4e 0%, #4b5d75 100%);
+  box-shadow: 0 10px 24px rgba(46, 59, 78, 0.22);
+}
+.order-hero__glow {
+  position: absolute;
+  top: -36px;
+  right: -24px;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 0%, transparent 72%);
+  pointer-events: none;
+}
+.order-hero__top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.order-hero__eyebrow {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  color: rgba(255, 255, 255, 0.74);
+}
+.order-hero__chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffffff;
+}
+.order-hero h1 {
+  position: relative;
+  font-size: 22px;
+  font-weight: 800;
+  margin: 8px 0 3px;
+  letter-spacing: -0.02em;
+}
+.order-hero__station {
+  position: relative;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.82);
+}
+.amount-summary {
+  position: relative;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(8px);
+  text-align: center;
+}
+.amount-summary > span {
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.8);
+}
+.amount-summary > strong {
+  display: block;
+  color: #ffffff;
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin: 4px 0 6px;
+  overflow-wrap: anywhere;
+}
+.amount-summary small { font-size: 18px; margin-right: 3px; font-weight: 700; }
+.amount-summary p { color: rgba(255, 255, 255, 0.82); font-size: 11px; line-height: 1.5; }
 .amount-summary p span { margin: 0 6px; }
+
+.token-header-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.refund-panel { margin-top: 4px; }
 </style>
