@@ -49,6 +49,19 @@ user:
 
 # Spring配置
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
+      username: ${REDIS_USERNAME:}
+      password: ${REDIS_PASSWORD:}
+      connect-timeout: 2s
+      timeout: 2s
+      ssl:
+        enabled: ${REDIS_SSL_ENABLED:false}
+      repositories:
+        enabled: false
   jackson:
     date-format: yyyy-MM-dd HH:mm:ss
     time-zone: GMT+8
@@ -158,6 +171,12 @@ csrf:
 
 # 加气站敏感配置：生产通过环境变量注入，不写入业务配置页面
 gas:
+  redis:
+    # 各环境独立前缀；序列化格式或包名不兼容时递增版本
+    namespace: ${GAS_REDIS_NAMESPACE:gas:cache:v2}
+    default-ttl: 1h
+    authorization-ttl: 10m
+    login-ttl: 10m
   h5:
     mock-mode: ${GAS_H5_MOCK_MODE:false}
     jwt-secret: ${GAS_H5_JWT_SECRET:}

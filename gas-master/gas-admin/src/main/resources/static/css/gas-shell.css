@@ -1,0 +1,189 @@
+/* Management shell only. Keep the framework's dimensions and navigation states. */
+body.gas-shell {
+    --shell-accent: #3378d4;
+    --shell-tint: #edf4ff;
+    --shell-side: #243449;
+    --shell-side-hover: #30445d;
+    --shell-side-text: #b9c7d8;
+    --shell-side-strong: #f3f6fb;
+    --shell-line: rgba(207, 221, 240, .1);
+    font-family: "Microsoft YaHei", "Segoe UI", Arial, sans-serif;
+}
+body.gas-shell.skin-green { --shell-accent: #25856a; --shell-tint: #eaf7f1; }
+body.gas-shell.skin-purple { --shell-accent: #7956b8; --shell-tint: #f3eefb; }
+body.gas-shell.skin-red { --shell-accent: #c4514c; --shell-tint: #fff0ee; }
+body.gas-shell.skin-yellow { --shell-accent: #a66c16; --shell-tint: #fff6e5; }
+body.gas-shell.theme-light {
+    --shell-side: #fff;
+    --shell-side-hover: #f1f5fa;
+    --shell-side-text: #607087;
+    --shell-side-strong: #263b55;
+    --shell-line: #e8edf4;
+}
+body.gas-shell.theme-blue { --shell-side: #263d59; --shell-side-hover: #344f6e; }
+
+/* Sidebar: quieter surface, consistent icon column and clear menu hierarchy. */
+body.gas-shell .navbar-static-side {
+    background: var(--shell-side);
+    box-shadow: 1px 0 0 var(--shell-line);
+}
+.gas-shell .navbar-static-side .logo {
+    background: var(--shell-side);
+    color: var(--shell-side-strong);
+    border-bottom: 1px solid var(--shell-line);
+    font-family: inherit;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: .4px;
+    padding: 0 12px;
+}
+.gas-shell .navbar-static-side .logo:hover { background: var(--shell-side-hover); }
+.gas-shell #side-menu { padding-bottom: 28px; }
+.gas-shell #side-menu .user-panel {
+    background: transparent;
+    padding: 16px 18px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--shell-line);
+}
+.gas-shell #side-menu .user-panel .image > img {
+    width: 38px;
+    height: 38px;
+    object-fit: cover;
+    border: 2px solid var(--shell-line);
+}
+.gas-shell #side-menu .user-panel > .info { left: 58px; padding: 3px 10px; max-width: 140px; }
+.gas-shell #side-menu .user-panel > .info > p {
+    color: var(--shell-side-strong);
+    font-size: 13px;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.gas-shell #side-menu .user-panel > .info > a { color: var(--shell-side-text); font-size: 11px; }
+.gas-shell #side-menu .user-panel .text-success { color: #58b69b; font-size: 9px; }
+.gas-shell #side-menu .user-panel .text-danger { color: #9eafc4; }
+.gas-shell #side-menu li { border-left: 0; }
+.gas-shell #side-menu li.active { background: transparent; }
+.gas-shell #side-menu > li > a {
+    margin: 3px 10px;
+    padding: 12px 12px;
+    border-radius: 6px;
+    font-size: 13px;
+    line-height: 20px;
+    font-weight: 400;
+}
+.gas-shell #side-menu li > a { color: var(--shell-side-text); transition: background-color .15s, color .15s; }
+.gas-shell #side-menu > li > a > i { width: 18px; margin-right: 8px; text-align: center; font-size: 15px; }
+.gas-shell #side-menu li > a:hover,
+.gas-shell #side-menu li > a:focus,
+.gas-shell #side-menu li.active > a { background: var(--shell-side-hover); color: var(--shell-side-strong); }
+.gas-shell #side-menu .nav-second-level { padding: 2px 0 5px; }
+.gas-shell #side-menu .nav-second-level li > a {
+    margin: 2px 10px;
+    padding: 9px 12px 9px 38px;
+    border-radius: 5px;
+    line-height: 20px;
+    font-weight: 400;
+}
+.gas-shell #side-menu .nav-third-level li > a { padding-left: 49px; }
+.gas-shell #side-menu .nav-four-level li > a { padding-left: 60px; }
+.gas-shell #side-menu li.selected > a,
+.gas-shell #side-menu li.selected > a:hover,
+.gas-shell #side-menu li.selected > a:focus {
+    background: var(--shell-accent);
+    color: #fff;
+    box-shadow: inset 3px 0 0 rgba(255, 255, 255, .35);
+}
+.gas-shell #side-menu .arrow { color: inherit; opacity: .65; line-height: 20px; }
+
+/* Keep the original 50px toolbar and 39px tab strip for iframe height calculations. */
+.gas-shell #page-wrapper > .border-bottom { border-color: #e7ecf3 !important; }
+.gas-shell #page-wrapper .navbar-static-top { background: #fff; }
+.gas-shell .navbar-static-top .navbar-top-links { display: block; }
+.gas-shell .navbar-static-top .navbar-minimalize {
+    color: #607087 !important; /* Original template sets white inline. */
+    padding: 6px 10px;
+    margin: 9px 12px;
+    border-radius: 6px;
+    font-size: 17px;
+    line-height: 20px;
+}
+.gas-shell .navbar-static-top .navbar-minimalize:hover { background: var(--shell-tint); color: var(--shell-accent) !important; }
+.gas-shell .navbar-static-top .navbar-top-links > li > a {
+    color: #607087;
+    font-size: 13px;
+    font-weight: 400;
+    padding: 15px 12px;
+    line-height: 20px;
+}
+.gas-shell .navbar-static-top .navbar-top-links > li > a:hover,
+.gas-shell .navbar-static-top .navbar-top-links > li > a:focus,
+.gas-shell .navbar-static-top .navbar-top-links > .open > a { color: var(--shell-accent); background: #f5f8fc; }
+.gas-shell .navbar-static-top .user-image { width: 28px; height: 28px; object-fit: cover; margin-top: -4px; border: 1px solid #e7ecf3; }
+.gas-shell #noticeBadge { right: 3px !important; top: 6px !important; box-shadow: 0 0 0 2px #fff; }
+.gas-shell .navbar-top-links .dropdown-menu {
+    border: 1px solid #e5ebf3;
+    border-radius: 8px;
+    box-shadow: 0 8px 28px rgba(31, 48, 71, .12);
+    background: #fff;
+    color: #52627a;
+    overflow: hidden;
+}
+.gas-shell .navbar-top-links .dropdown-menu > li > a { color: #52627a; border-radius: 4px; }
+.gas-shell .navbar-top-links .dropdown-menu > li > a:hover { color: var(--shell-accent); background: var(--shell-tint); }
+.gas-shell .navbar-top-links .dropdown-menu .divider { background: #e8edf4; }
+.gas-shell #noticeList { max-width: calc(100vw - 24px); }
+.gas-shell .content-tabs { background: #fff; border-bottom: 1px solid #e7ecf3; }
+.gas-shell .page-tabs a {
+    color: #68788e !important;
+    background: #fff;
+    border-color: transparent;
+    border-radius: 5px;
+    padding: 0 12px;
+    font-size: 12px;
+}
+.gas-shell .page-tabs a:hover { background: #f4f7fb; color: var(--shell-accent) !important; }
+.gas-shell .page-tabs a.active,
+.gas-shell .page-tabs a.active:hover {
+    color: var(--shell-accent) !important;
+    background: var(--shell-tint) !important;
+    border-color: transparent;
+    font-weight: 600;
+}
+.gas-shell .page-tabs a.active i,
+.gas-shell .page-tabs a.active:hover i,
+.gas-shell .page-tabs a.active i:hover { color: var(--shell-accent) !important; }
+.gas-shell .content-tabs .roll-nav { color: #8a98aa; background: #fff; border-color: #edf1f6; }
+.gas-shell .content-tabs .roll-nav:hover { background: var(--shell-tint); color: var(--shell-accent); }
+.gas-shell .navbar-static-side a:focus-visible,
+.gas-shell .navbar-static-top a:focus-visible,
+.gas-shell .content-tabs a:focus-visible,
+.gas-shell .content-tabs button:focus-visible { outline: 2px solid #6c9ee2; outline-offset: -2px; }
+
+/* Let the existing JS continue to own collapsed flyouts and mobile opening. */
+body.gas-shell.mini-navbar #side-menu > li > a { margin: 3px 8px; padding: 12px 0; text-align: center; }
+body.gas-shell.mini-navbar #side-menu > li > a > i { margin: 0; }
+body.gas-shell.mini-navbar #side-menu .user-panel { padding: 16px; }
+body.gas-shell.mini-navbar #side-menu .user-panel > .info { display: none; }
+body.gas-shell.mini-navbar #side-menu li:hover > a > .nav-label,
+body.gas-shell.mini-navbar #side-menu li:hover > .nav-second-level {
+    left: 62px;
+    background: var(--shell-side);
+    color: var(--shell-side-strong);
+    box-shadow: 4px 6px 16px rgba(20, 35, 53, .16);
+}
+body.gas-shell.mini-navbar #side-menu li:hover > .nav-second-level { left: 70px; }
+body.gas-shell.mini-navbar #side-menu .nav-second-level li > a { margin: 2px 6px; padding: 9px 12px; text-align: left; }
+@media (max-width: 768px) {
+    .gas-shell .navbar-static-top .navbar-top-links { display: flex; float: right; margin: 0 4px 0 0; }
+    .gas-shell .navbar-static-top .navbar-header { float: left; }
+    .gas-shell .navbar-static-top .navbar-top-links > li { display: block; }
+    .gas-shell .navbar-static-top .navbar-top-links > li > a { padding: 15px 8px; font-size: 12px; }
+    .gas-shell .navbar-static-top .navbar-top-links > li:last-child { margin-right: 0; }
+    .gas-shell .navbar-static-top .navbar-minimalize { margin-left: 6px; margin-right: 4px; }
+    .gas-shell #noticeList { position: fixed; top: 50px; right: 12px !important; }
+    .gas-shell .navbar-top-links .user-menu .dropdown-menu { left: auto; right: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .gas-shell #side-menu li > a { transition: none; }
+}

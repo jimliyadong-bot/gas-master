@@ -18,6 +18,12 @@ public interface SysUserOnlineMapper
      */
     public SysUserOnline selectOnlineById(String sessionId);
 
+    public SysUserOnline selectOnlineByIdForUpdate(String sessionId);
+
+    public int insertOnline(SysUserOnline online);
+
+    public int updateOnline(SysUserOnline online);
+
     /**
      * 通过会话序号删除信息
      * 
@@ -25,14 +31,6 @@ public interface SysUserOnlineMapper
      * @return 在线用户信息
      */
     public int deleteOnlineById(String sessionId);
-
-    /**
-     * 保存会话信息
-     * 
-     * @param online 会话信息
-     * @return 结果
-     */
-    public int saveOnline(SysUserOnline online);
 
     /**
      * 查询会话集合

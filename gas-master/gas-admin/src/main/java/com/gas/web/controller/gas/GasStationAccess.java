@@ -9,6 +9,7 @@ import com.gas.common.core.domain.entity.*;
 import com.gas.common.exception.ServiceException;
 import com.gas.common.utils.ShiroUtils;
 import com.gas.gas.mapper.GasStationMapper;
+import com.gas.gas.service.StationReadScope;
 import com.gas.system.mapper.SysRoleMapper;
 import com.gas.system.service.*;
 
@@ -63,6 +64,11 @@ public class GasStationAccess {
             }
         }
         return scope;
+    }
+    /** Catch an optional read denial inside this target, before the transaction proxy sees it. */
+    public StationReadScope probeStation(String... permissions) {
+        try { return StationReadScope.granted(scopedStationId(permissions)); }
+        catch(ServiceException denied) { return StationReadScope.denied(); }
     }
     public boolean allowed(String... permissions) {
         try { scopedStationId(permissions); return true; }

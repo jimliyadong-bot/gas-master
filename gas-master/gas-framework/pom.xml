@@ -17,6 +17,12 @@
 
     <dependencies>
 
+        <!-- Redis共享缓存，版本由Spring Boot BOM统一管理 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
         <!-- SpringBoot Web容器 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

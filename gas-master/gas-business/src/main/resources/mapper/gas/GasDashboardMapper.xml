@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gas.gas.mapper.GasDashboardMapper">
+    <select id="stations" resultType="map">
+        select cast(station_id as char) id, station_name name from gas_station
+        where del_flag='0'
+        <if test="!all">
+            <choose><when test="ids != null and !ids.isEmpty()">
+                and station_id in <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            </when><otherwise>and 1=0</otherwise></choose>
+        </if>
+        order by station_id
+    </select>
+    <sql id="orderScope"><if test="station != null">and o.station_id=#{station}</if></sql>
+    <!-- Aggregate each fact independently: joins between transactions and refunds multiply amounts. -->
+    <select id="sales" resultType="map">
+        select
+        (select coalesce(sum(t.amount),0) from gas_pay_txn t join gas_order o on o.order_id=t.order_id
+         where t.status='SUCCESS' and t.paid_at &gt;=#{begin} and t.paid_at &lt;#{end} <include refid="orderScope"/>) received,
+        (select coalesce(sum(r.amount),0) from gas_refund r join gas_order o on o.order_id=r.order_id
+         where r.status='SUCCESS' and r.refunded_at &gt;=#{begin} and r.refunded_at &lt;#{end} <include refid="orderScope"/>) refunded,
+        (select count(*) from gas_order o where o.completed_at &gt;=#{begin} and o.completed_at &lt;#{end}
+         <include refid="orderScope"/>) completed
+    </select>
+    <select id="trend" resultType="map">
+        select day, sum(received) received, sum(refunded) refunded from (
+            select date_format(t.paid_at,'%Y-%m-%d') day, sum(t.amount) received, 0 refunded
+            from gas_pay_txn t join gas_order o on o.order_id=t.order_id
+            where t.status='SUCCESS' and t.paid_at &gt;=#{begin} and t.paid_at &lt;#{end} <include refid="orderScope"/>
+            group by date_format(t.paid_at,'%Y-%m-%d')
+            union all
+            select date_format(r.refunded_at,'%Y-%m-%d') day, 0 received, sum(r.amount) refunded
+            from gas_refund r join gas_order o on o.order_id=r.order_id
+            where r.status='SUCCESS' and r.refunded_at &gt;=#{begin} and r.refunded_at &lt;#{end} <include refid="orderScope"/>
+            group by date_format(r.refunded_at,'%Y-%m-%d')
+        ) facts group by day order by day
+    </select>
+    <select id="orderTodos" resultType="map">
+        select
+        (select count(*) from gas_order o where o.status='PAID' <include refid="orderScope"/>) redeem,
+        (select count(*) from gas_refund r join gas_order o on o.order_id=r.order_id
+         where (r.status='PROCESSING' or r.review_required=1) <include refid="orderScope"/>) refunds
+    </select>
+    <select id="purchasePaid" resultType="java.math.BigDecimal">
+        select coalesce(sum(p.amount),0) from gas_purchase_payment p join gas_purchase_batch b on b.batch_id=p.batch_id
+        where p.paid_at &gt;=#{begin} and p.paid_at &lt;#{end}
+        <if test="station != null">and b.station_id=#{station}</if>
+    </select>
+    <select id="pendingReceipts" resultType="long">
+        select count(*) from gas_purchase_batch b
+        where b.qty &gt; (select coalesce(sum(r.qty),0) from gas_purchase_receipt r where r.batch_id=b.batch_id)
+        <if test="station != null">and b.station_id=#{station}</if>
+    </select>
+    <select id="inventoryCount" resultType="long">
+        select count(*) from gas_inventory_pool p
+        <where><if test="station != null">p.station_id=#{station}</if></where>
+    </select>
+    <select id="inventory" resultType="map">
+        select cast(p.station_id as char) stationId, s.station_name stationName, p.gas_type gasType,
+               case p.gas_type when 'CNG' then 'm³' when 'LNG' then 'kg' else '' end unit,
+               p.total_in+p.adjusted-p.consumed stock, p.reserved,
+               p.total_in+p.adjusted-p.consumed-p.reserved available, p.alert_threshold threshold,
+               case when p.alert_threshold is not null and p.total_in+p.adjusted-p.consumed-p.reserved &lt;=p.alert_threshold then 1 else 0 end low
+        from gas_inventory_pool p left join gas_station s on s.station_id=p.station_id
+        <where><if test="station != null">p.station_id=#{station}</if></where>
+        order by low desc, p.station_id, p.gas_type, p.pool_id limit #{offset},10
+    </select>
+</mapper>

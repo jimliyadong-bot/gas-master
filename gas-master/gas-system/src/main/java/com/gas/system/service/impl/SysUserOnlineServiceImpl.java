@@ -1,15 +1,11 @@
 package com.gas.system.service.impl;
 
-import java.io.Serializable;
 import java.util.Date;
-import java.util.Deque;
+import com.gas.common.core.cache.SessionRegistry;
 import java.util.List;
 import com.gas.common.utils.spring.SpringUtils;
-import org.apache.shiro.cache.Cache;
-import org.apache.shiro.cache.CacheManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import com.gas.common.constant.ShiroConstants;
 import com.gas.common.utils.DateUtils;
 import com.gas.common.utils.StringUtils;
 import com.gas.system.domain.SysUserOnline;
@@ -37,6 +33,24 @@ public class SysUserOnlineServiceImpl implements ISysUserOnlineService
     public SysUserOnline selectOnlineById(String sessionId)
     {
         return userOnlineDao.selectOnlineById(sessionId);
+    }
+
+    @Override
+    public SysUserOnline selectOnlineByIdForUpdate(String sessionId)
+    {
+        return userOnlineDao.selectOnlineByIdForUpdate(sessionId);
+    }
+
+    @Override
+    public void insertOnline(SysUserOnline online)
+    {
+        userOnlineDao.insertOnline(online);
+    }
+
+    @Override
+    public int updateOnline(SysUserOnline online)
+    {
+        return userOnlineDao.updateOnline(online);
     }
 
     /**
@@ -75,17 +89,6 @@ public class SysUserOnlineServiceImpl implements ISysUserOnlineService
     }
 
     /**
-     * 保存会话信息
-     * 
-     * @param online 会话信息
-     */
-    @Override
-    public void saveOnline(SysUserOnline online)
-    {
-        userOnlineDao.saveOnline(online);
-    }
-
-    /**
      * 查询会话集合
      * 
      * @param userOnline 在线用户
@@ -116,14 +119,7 @@ public class SysUserOnlineServiceImpl implements ISysUserOnlineService
     @Override
     public void removeUserCache(String loginName, String sessionId)
     {
-        CacheManager cacheManager = SpringUtils.getBean(CacheManager.class);
-        Cache<String, Deque<Serializable>> cache = cacheManager.getCache(ShiroConstants.SYS_USERCACHE);
-        Deque<Serializable> deque = cache.get(loginName);
-        if (StringUtils.isEmpty(deque) || deque.size() == 0)
-        {
-            return;
-        }
-        deque.remove(sessionId);
+        SpringUtils.getBean(SessionRegistry.class).removeSession(loginName, sessionId);
     }
 
     /**

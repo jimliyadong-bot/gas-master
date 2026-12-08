@@ -39,7 +39,13 @@ public class OnlineSession extends SimpleSession
     private OnlineStatus status = OnlineStatus.on_line;
 
     /** 属性是否改变 优化session数据同步 */
-    private transient boolean attributeChanged = false;
+    private boolean attributeChanged = false;
+
+    /** Redis optimistic-lock token; never restore a cache generation from MySQL. */
+    private transient String cacheToken;
+
+    public String getCacheToken() { return cacheToken; }
+    public void setCacheToken(String cacheToken) { this.cacheToken = cacheToken; }
 
     @Override
     public String getHost()

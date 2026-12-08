@@ -50,6 +50,13 @@ public class UserRealm extends AuthorizingRealm
     @Autowired
     private SysLoginService loginService;
 
+    @Override
+    protected Object getAuthorizationCacheKey(PrincipalCollection principals)
+    {
+        SysUser user = (SysUser) principals.getPrimaryPrincipal();
+        return String.valueOf(user.getUserId());
+    }
+
     /**
      * 授权
      */

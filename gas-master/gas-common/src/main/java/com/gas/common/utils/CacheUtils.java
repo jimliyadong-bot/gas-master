@@ -4,10 +4,8 @@ import java.util.Iterator;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 import org.apache.shiro.cache.Cache;
-import org.apache.shiro.cache.CacheManager;
-import org.apache.shiro.cache.jcache.JCacheManager;
+import com.gas.common.core.cache.NamedCacheManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.gas.common.utils.spring.SpringUtils;
@@ -21,7 +19,10 @@ public class CacheUtils
 {
     private static Logger logger = LoggerFactory.getLogger(CacheUtils.class);
 
-    private static CacheManager cacheManager = SpringUtils.getBean(CacheManager.class);
+    private static NamedCacheManager cacheManager()
+    {
+        return SpringUtils.getBean(NamedCacheManager.class);
+    }
 
     private static final String SYS_CACHE = "sys-cache";
 
@@ -152,7 +153,7 @@ public class CacheUtils
     {
         for (Iterator<String> it = keys.iterator(); it.hasNext();)
         {
-            remove(it.next());
+            remove(cacheName, it.next());
         }
         logger.info("清理缓存： {} => {}", cacheName, keys);
     }
@@ -176,7 +177,7 @@ public class CacheUtils
      */
     public static Cache<String, Object> getCache(String cacheName)
     {
-        Cache<String, Object> cache = cacheManager.getCache(cacheName);
+        Cache<String, Object> cache = cacheManager().getCache(cacheName);
         if (cache == null)
         {
             throw new RuntimeException("当前系统中没有定义“" + cacheName + "”这个缓存。");
@@ -191,19 +192,14 @@ public class CacheUtils
      */
     public static String[] getCacheNames()
     {
-        return StreamSupport.stream(((JCacheManager) cacheManager).getCacheManager().getCacheNames().spliterator(), false).toArray(String[]::new);
+        return cacheManager().getCacheNames();
     }
 
     public static Set<String> getCacheKeys(String cacheName)
     {
-        javax.cache.Cache<?, ?> cache = ((JCacheManager) cacheManager).getCacheManager().getCache(cacheName);
-        if (cache == null)
-        {
-            return new TreeSet<>();
-        }
-        return StreamSupport.stream(cache.spliterator(), false)
-                .filter(e -> e != null && e.getKey() != null)
-                .map(e -> e.getKey().toString()) 
+        return cacheManager().getCache(cacheName).keys().stream()
+                .filter(e -> e != null)
+                .map(Object::toString)
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 }

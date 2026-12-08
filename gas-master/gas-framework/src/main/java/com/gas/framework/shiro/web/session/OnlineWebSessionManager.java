@@ -15,8 +15,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.gas.common.constant.ShiroConstants;
 import com.gas.common.core.session.OnlineSession;
-import com.gas.common.utils.StringUtils;
-import com.gas.common.utils.bean.BeanUtils;
+import com.gas.framework.shiro.cache.SessionUpdateConflictException;
 import com.gas.common.utils.spring.SpringUtils;
 import com.gas.system.domain.SysUserOnline;
 import com.gas.system.service.ISysUserOnlineService;
@@ -33,12 +32,11 @@ public class OnlineWebSessionManager extends DefaultWebSessionManager
     @Override
     public void setAttribute(SessionKey sessionKey, Object attributeKey, Object value) throws InvalidSessionException
     {
-        super.setAttribute(sessionKey, attributeKey, value);
-        if (value != null && needMarkAttributeChanged(attributeKey))
-        {
-            OnlineSession session = getOnlineSession(sessionKey);
-            session.markAttributeChanged();
-        }
+        mutate(sessionKey, session -> {
+            session.setAttribute(attributeKey, value);
+            if (needMarkAttributeChanged(attributeKey)) session.markAttributeChanged();
+            return null;
+        });
     }
 
     private boolean needMarkAttributeChanged(Object attributeKey)
@@ -67,26 +65,40 @@ public class OnlineWebSessionManager extends DefaultWebSessionManager
     @Override
     public Object removeAttribute(SessionKey sessionKey, Object attributeKey) throws InvalidSessionException
     {
-        Object removed = super.removeAttribute(sessionKey, attributeKey);
-        if (removed != null)
-        {
-            OnlineSession s = getOnlineSession(sessionKey);
-            s.markAttributeChanged();
-        }
+        return mutate(sessionKey, session -> {
+            Object removed = session.removeAttribute(attributeKey);
+            if (removed != null && needMarkAttributeChanged(attributeKey)) session.markAttributeChanged();
+            return removed;
+        });
+    }
 
-        return removed;
+    @Override
+    public void touch(SessionKey key)
+    {
+        mutate(key, session -> { session.touch(); return null; });
+    }
+
+    @Override
+    public void setTimeout(SessionKey key, long timeout)
+    {
+        mutate(key, session -> { session.setTimeout(timeout); return null; });
+    }
+
+    private <T> T mutate(SessionKey key, java.util.function.Function<OnlineSession, T> action)
+    {
+        for (int attempt = 0; attempt < 16; attempt++)
+        {
+            OnlineSession session = getOnlineSession(key);
+            T result = action.apply(session);
+            try { onChange(session); return result; }
+            catch (SessionUpdateConflictException conflict) { /* Retry only this mutation on fresh data. */ }
+        }
+        throw new SessionUpdateConflictException();
     }
 
     public OnlineSession getOnlineSession(SessionKey sessionKey)
     {
-        OnlineSession session = null;
-        Object obj = doGetSession(sessionKey);
-        if (StringUtils.isNotNull(obj))
-        {
-            session = new OnlineSession();
-            BeanUtils.copyBeanProp(session, obj);
-        }
-        return session;
+        return (OnlineSession) doGetSession(sessionKey);
     }
 
     /**
@@ -118,11 +130,9 @@ public class OnlineWebSessionManager extends DefaultWebSessionManager
             try
             {
                 SessionKey key = new DefaultSessionKey(userOnline.getSessionId());
-                Session session = retrieveSession(key);
-                if (session != null)
-                {
-                    throw new InvalidSessionException();
-                }
+                // A stale MySQL timestamp is only a candidate: validate the current Redis session.
+                // getSession also executes Shiro's normal invalidation/deletion path.
+                getSession(key);
             }
             catch (InvalidSessionException e)
             {

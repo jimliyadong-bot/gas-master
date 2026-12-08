@@ -1,12 +1,9 @@
 package com.gas.framework.manager.factory;
 
-import java.io.ByteArrayOutputStream;
-import java.io.ObjectOutputStream;
 import java.util.TimerTask;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.gas.common.constant.Constants;
-import com.gas.common.core.session.OnlineSession;
 import com.gas.common.utils.AddressUtils;
 import com.gas.common.utils.LogUtils;
 import com.gas.common.utils.ServletUtils;
@@ -16,9 +13,7 @@ import com.gas.common.utils.http.UserAgentUtils;
 import com.gas.common.utils.spring.SpringUtils;
 import com.gas.system.domain.SysLogininfor;
 import com.gas.system.domain.SysOperLog;
-import com.gas.system.domain.SysUserOnline;
 import com.gas.system.service.ISysOperLogService;
-import com.gas.system.service.ISysUserOnlineService;
 import com.gas.system.service.impl.SysLogininforServiceImpl;
 
 /**
@@ -30,50 +25,6 @@ import com.gas.system.service.impl.SysLogininforServiceImpl;
 public class AsyncFactory
 {
     private static final Logger sys_user_logger = LoggerFactory.getLogger("sys-user");
-
-    /**
-     * 同步session到数据库
-     * 
-     * @param session 在线用户会话
-     * @return 任务task
-     */
-    public static TimerTask syncSessionToDb(final OnlineSession session)
-    {
-        return new TimerTask()
-        {
-            @Override
-            public void run()
-            {
-                SysUserOnline online = new SysUserOnline();
-                online.setSessionId(String.valueOf(session.getId()));
-                online.setDeptName(session.getDeptName());
-                online.setLoginName(session.getLoginName());
-                online.setStartTimestamp(session.getStartTimestamp());
-                online.setLastAccessTime(session.getLastAccessTime());
-                online.setExpireTime(session.getTimeout());
-                online.setIpaddr(session.getHost());
-                online.setLoginLocation(AddressUtils.getRealAddressByIP(session.getHost()));
-                online.setBrowser(session.getBrowser());
-                online.setOs(session.getOs());
-                online.setStatus(session.getStatus());
-                // 序列化 OnlineSession，重启后可从 DB 恢复会话
-                try
-                {
-                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                    ObjectOutputStream oos = new ObjectOutputStream(bos);
-                    oos.writeObject(session);
-                    oos.close();
-                    online.setSessionData(bos.toByteArray());
-                }
-                catch (Exception e)
-                {
-                    // 序列化失败不影响正常流程，仅记录日志
-                    LoggerFactory.getLogger(AsyncFactory.class).warn("serialize OnlineSession failed", e);
-                }
-                SpringUtils.getBean(ISysUserOnlineService.class).saveOnline(online);
-            }
-        };
-    }
 
     /**
      * 操作日志记录

@@ -2,13 +2,11 @@ package com.gas.framework.shiro.web.filter.kickout;
 
 import java.io.IOException;
 import java.io.Serializable;
-import java.util.ArrayDeque;
-import java.util.Deque;
+import com.gas.common.core.cache.SessionRegistry;
 import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.apache.shiro.cache.Cache;
 import org.apache.shiro.cache.CacheManager;
 import org.apache.shiro.session.Session;
 import org.apache.shiro.session.mgt.DefaultSessionKey;
@@ -17,7 +15,6 @@ import org.apache.shiro.subject.Subject;
 import org.apache.shiro.web.filter.AccessControlFilter;
 import org.apache.shiro.web.util.WebUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.gas.common.constant.ShiroConstants;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.core.domain.entity.SysUser;
 import com.gas.common.utils.ServletUtils;
@@ -48,7 +45,7 @@ public class KickoutSessionFilter extends AccessControlFilter
     private String kickoutUrl;
 
     private SessionManager sessionManager;
-    private Cache<String, Deque<Serializable>> cache;
+    private SessionRegistry sessionRegistry;
 
     @Override
     protected boolean isAccessAllowed(ServletRequest servletRequest, ServletResponse servletResponse, Object o)
@@ -74,44 +71,24 @@ public class KickoutSessionFilter extends AccessControlFilter
             String loginName = user.getLoginName();
             Serializable sessionId = session.getId();
 
-            // 读取缓存用户 没有就存入
-            Deque<Serializable> deque = cache.get(loginName);
-            if (deque == null)
+            // 已被踢出的会话不能重新加入共享队列。
+            if (!Boolean.TRUE.equals(session.getAttribute("kickout")))
             {
-                // 初始化队列
-                deque = new ArrayDeque<Serializable>();
-            }
-
-            // 如果队列里没有此sessionId，且用户没有被踢出；放入队列
-            if (!deque.contains(sessionId) && session.getAttribute("kickout") == null)
-            {
-                // 将sessionId存入队列
-                deque.push(sessionId);
-                // 将用户的sessionId队列缓存
-                cache.put(loginName, deque);
-            }
-
-            // 如果队列里的sessionId数超出最大会话数，开始踢人
-            while (deque.size() > maxSession)
-            {
-                // 是否踢出后来登录的，默认是false；即后者登录的用户踢出前者登录的用户；
-                Serializable kickoutSessionId = kickoutAfter ? deque.removeFirst() : deque.removeLast();
-                // 踢出后再更新下缓存队列
-                cache.put(loginName, deque);
-
-                try
+                for (String kickoutSessionId : sessionRegistry.registerSession(loginName,
+                        sessionId.toString(), maxSession, kickoutAfter))
                 {
-                    // 获取被踢出的sessionId的session对象
-                    Session kickoutSession = sessionManager.getSession(new DefaultSessionKey(kickoutSessionId));
-                    if (null != kickoutSession)
+                    try
                     {
-                        // 设置会话的kickout属性表示踢出了
-                        kickoutSession.setAttribute("kickout", true);
+                        Session kickoutSession = sessionManager.getSession(new DefaultSessionKey(kickoutSessionId));
+                        if (kickoutSession != null)
+                        {
+                            kickoutSession.setAttribute("kickout", true);
+                        }
                     }
-                }
-                catch (Exception e)
-                {
-                    // 面对异常，我们选择忽略
+                    catch (org.apache.shiro.session.InvalidSessionException e)
+                    {
+                        // Already expired/stopped; Redis failures must propagate to the denial path.
+                    }
                 }
             }
 
@@ -170,7 +147,6 @@ public class KickoutSessionFilter extends AccessControlFilter
     // 设置Cache的key的前缀
     public void setCacheManager(CacheManager cacheManager)
     {
-        // 必须和ehcache缓存配置中的缓存name一致
-        this.cache = cacheManager.getCache(ShiroConstants.SYS_USERCACHE);
+        this.sessionRegistry = (SessionRegistry) cacheManager;
     }
 }

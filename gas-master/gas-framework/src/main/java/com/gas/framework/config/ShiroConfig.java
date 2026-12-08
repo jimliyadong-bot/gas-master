@@ -1,11 +1,8 @@
 package com.gas.framework.config;
 
-import java.io.IOException;
-import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.apache.shiro.cache.jcache.JCacheManager;
-import org.apache.shiro.config.ConfigurationException;
+import org.apache.shiro.cache.CacheManager;
 import org.apache.shiro.lang.codec.Base64;
 import org.apache.shiro.mgt.SecurityManager;
 import org.apache.shiro.spring.security.interceptor.AuthorizationAttributeSourceAdvisor;
@@ -17,7 +14,6 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.io.ClassPathResource;
 import com.gas.common.constant.Constants;
 import com.gas.common.utils.StringUtils;
 import com.gas.common.utils.security.CipherUtils;
@@ -146,33 +142,19 @@ public class ShiroConfig
     @Autowired
     private PermitAllUrlProperties permitAllUrl;
 
-    /**
-     * 缓存管理器 使用JCache(EhCache 3.x)实现
-     */
-    @Bean
-    public JCacheManager getCacheManager()
+    @Autowired
+    private CacheManager cacheManager;
+
+    public CacheManager getCacheManager()
     {
-        JCacheManager jCacheManager = new JCacheManager();
-        try
-        {
-            // 加载EhCache 3.x XML配置文件
-            URI uri = new ClassPathResource("ehcache/ehcache-shiro.xml").getURI();
-            javax.cache.spi.CachingProvider cachingProvider = javax.cache.Caching.getCachingProvider();
-            javax.cache.CacheManager cacheManager = cachingProvider.getCacheManager(uri, getClass().getClassLoader());
-            jCacheManager.setCacheManager(cacheManager);
-        }
-        catch (IOException e)
-        {
-            throw new ConfigurationException("Unable to load JCache configuration file [ehcache/ehcache-shiro.xml]", e);
-        }
-        return jCacheManager;
+        return cacheManager;
     }
 
     /**
      * 自定义Realm
      */
     @Bean
-    public UserRealm userRealm(JCacheManager cacheManager)
+    public UserRealm userRealm(CacheManager cacheManager)
     {
         UserRealm userRealm = new UserRealm();
         userRealm.setAuthorizationCacheName(Constants.SYS_AUTH_CACHE);

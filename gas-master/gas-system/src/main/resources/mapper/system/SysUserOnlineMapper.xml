@@ -29,10 +29,25 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where sessionId = #{sessionId}
 	</select>
 
-	<insert id="saveOnline" parameterType="SysUserOnline">
-		replace into sys_user_online(sessionId, login_name, dept_name, ipaddr, login_location, browser, os, status, start_timestamp, last_access_time, expire_time, session_data)
+	<select id="selectOnlineByIdForUpdate" parameterType="String" resultMap="SysUserOnlineResult">
+        <include refid="selectOnlineVo"/> where sessionId = #{sessionId} for update
+    </select>
+
+    <!-- Only a freshly generated session ID may insert; queued syncs must never upsert. -->
+    <insert id="insertOnline" parameterType="SysUserOnline">
+        insert into sys_user_online(sessionId, login_name, dept_name, ipaddr, login_location, browser, os, status, start_timestamp, last_access_time, expire_time, session_data)
         values (#{sessionId}, #{loginName}, #{deptName}, #{ipaddr}, #{loginLocation}, #{browser}, #{os}, #{status}, #{startTimestamp}, #{lastAccessTime}, #{expireTime}, #{sessionData,jdbcType=BLOB,typeHandler=org.apache.ibatis.type.BlobTypeHandler})
-	</insert>
+    </insert>
+
+    <update id="updateOnline" parameterType="SysUserOnline">
+        update sys_user_online set login_name = #{loginName}, dept_name = #{deptName}, ipaddr = #{ipaddr},
+            login_location = #{loginLocation}, browser = #{browser}, os = #{os}, status = #{status},
+            start_timestamp = #{startTimestamp}, last_access_time = #{lastAccessTime}, expire_time = #{expireTime},
+            session_data = #{sessionData,jdbcType=BLOB,typeHandler=org.apache.ibatis.type.BlobTypeHandler}
+        where sessionId = #{sessionId} and status = 'on_line'
+    </update>
+
+
 	
  	<delete id="deleteOnlineById" parameterType="String">
  		delete from sys_user_online where sessionId = #{sessionId}
@@ -41,6 +56,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
  	<select id="selectUserOnlineList" parameterType="SysUserOnline" resultMap="SysUserOnlineResult">
 		<include refid="selectOnlineVo"/>
 		<where>
+            login_name is not null
 			<if test="ipaddr != null and ipaddr != ''">
 				AND ipaddr like concat('%', #{ipaddr}, '%')
 			</if>

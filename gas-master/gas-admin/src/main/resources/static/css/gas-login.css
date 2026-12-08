@@ -1,0 +1,41 @@
+/* Compact login page; styles are independent of the admin and registration pages. */
+body.gas-login{margin:0;min-height:100vh;color:#263445;background:#f3f6fa;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.gas-login *{box-sizing:border-box}
+.login-shell{min-height:100vh;min-height:100svh;display:flex;flex-direction:column;align-items:center;padding:0 20px;background:radial-gradient(ellipse at 50% 30%,#e8f0fc 0,transparent 60%)}
+.login-main{flex:1;width:400px;max-width:100%;display:flex;flex-direction:column;justify-content:center;padding:32px 0}
+.brand{display:flex;align-items:center;justify-content:center;gap:11px;margin-bottom:24px}
+.brand img{flex:none}
+.brand h1{margin:0;color:#24364e;font-size:23px;line-height:1.4;font-weight:600;letter-spacing:.5px}
+.login-card{background:#fff;border:1px solid #e5eaf1;border-radius:12px;padding:28px 32px 32px;box-shadow:0 8px 32px rgba(40,66,102,.065)}
+.login-card h2{margin:0 0 25px;color:#27384e;font-size:20px;font-weight:600;line-height:1.4}
+.login-field{margin-bottom:19px}
+.login-field>label{display:block;color:#4c5b6d;font-size:13px;font-weight:400;margin:0 0 7px}
+.gas-login .form-control{display:block;width:100%;height:44px!important;padding:10px 12px!important;border:1px solid #dce2ea;border-radius:6px!important;color:#263445;background:#fff;font-size:14px;margin:0;box-shadow:none;transition:border-color .15s,box-shadow .15s}
+.gas-login .form-control::placeholder{color:#a0a9b5;font-size:13px}
+.gas-login .form-control:focus{outline:none;border-color:#2a78d6!important;box-shadow:0 0 0 3px rgba(42,120,214,.1)}
+.password-field{position:relative}
+.gas-login .password-field .form-control{padding-right:44px!important}
+.password-toggle{position:absolute;top:2px;right:2px;width:40px;height:40px;display:grid;place-items:center;border:0;border-radius:4px;color:#8895a6;background:transparent;cursor:pointer;font-size:15px}
+.password-toggle:hover{color:#2a78d6;background:#f5f8fc}
+.captcha-field{display:grid;grid-template-columns:minmax(0,1fr) 126px;gap:10px}
+.captcha-refresh{height:44px;display:flex;align-items:center;justify-content:center;gap:6px;padding:3px 6px;border:1px solid #dce2ea;border-radius:6px;background:#f7f9fc;color:#8895a6;cursor:pointer}
+.captcha-refresh img{display:block;width:96px;height:34px;object-fit:contain;min-width:0}
+.captcha-refresh i{font-size:12px}
+.captcha-refresh:hover{border-color:#9dbde4;color:#2a78d6}
+.login-options{margin:0 0 22px}
+.remember-option{display:flex;align-items:center;gap:8px;margin:0;color:#657387;font-size:12px;font-weight:400;cursor:pointer}
+.remember-option input{width:15px;height:15px;margin:0;accent-color:#2a78d6;cursor:pointer}
+.gas-login .login-submit{width:100%;height:44px;border:1px solid #2a78d6;border-radius:6px;background:#2a78d6;color:#fff;font-size:15px;font-weight:500;letter-spacing:3px;transition:background .15s}
+.gas-login .login-submit:hover,.gas-login .login-submit:focus{background:#2168bd;color:#fff}
+.gas-login button:focus-visible,.gas-login a:focus-visible,.remember-option input:focus-visible{outline:3px solid #84b7f2;outline-offset:3px}
+.account-help{margin:18px 0 0;text-align:center;font-size:12px}
+.account-help a{color:#2a78d6}
+.login-footer{padding:0 0 22px;font-size:11px;line-height:20px;color:#98a2b0;text-align:center}
+.gas-login label.error{display:block;position:static;margin:6px 0 0;color:#c54444!important;font-size:12px;font-weight:400}
+.gas-login input.error{border-color:#d78383}
+.gas-login .layer-ext-moon-msg{background:rgba(23,43,69,.92);color:#fff;border:0}
+.gas-login .layer-ext-moon-msg .layui-layer-content{padding:12px 25px;text-align:center}
+@media(max-width:440px){.login-shell{padding:0 20px}.brand h1{font-size:21px}.login-card{padding:26px 24px 28px}.login-main{padding:24px 0}.brand{margin-bottom:22px}}
+@media(max-width:350px){.login-shell{padding:0 16px}.login-card{padding:24px 20px}.captcha-field{grid-template-columns:minmax(0,1fr) 113px;gap:8px}.captcha-refresh{padding:3px;gap:3px}.captcha-refresh img{width:89px}}
+@media(max-height:700px){.login-main{padding:20px 0}.brand{margin-bottom:18px}.login-card{padding-top:24px;padding-bottom:26px}.login-card h2{margin-bottom:20px}.login-field{margin-bottom:16px}.login-options{margin-bottom:18px}.login-footer{padding-bottom:14px}}
+@media(prefers-reduced-motion:reduce){.gas-login *{transition:none!important}}

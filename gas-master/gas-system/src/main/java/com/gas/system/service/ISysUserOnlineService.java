@@ -19,6 +19,12 @@ public interface ISysUserOnlineService
      */
     public SysUserOnline selectOnlineById(String sessionId);
 
+    public SysUserOnline selectOnlineByIdForUpdate(String sessionId);
+
+    public void insertOnline(SysUserOnline online);
+
+    public int updateOnline(SysUserOnline online);
+
     /**
      * 通过会话序号删除信息
      * 
@@ -34,13 +40,6 @@ public interface ISysUserOnlineService
      * @return 在线用户信息
      */
     public void batchDeleteOnline(List<String> sessions);
-
-    /**
-     * 保存会话信息
-     * 
-     * @param online 会话信息
-     */
-    public void saveOnline(SysUserOnline online);
 
     /**
      * 查询会话集合

@@ -1,6 +1,7 @@
 package com.gas.framework.shiro.session;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.ObjectInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 import org.apache.shiro.session.Session;
@@ -31,12 +32,14 @@ public class OnlineSessionFactory implements SessionFactory
         // 优先从序列化数据恢复完整 Session（包含 principals 认证信息）
         if (userOnline.getSessionData() != null && userOnline.getSessionData().length > 0)
         {
-            try
+            try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(userOnline.getSessionData())))
             {
-                ByteArrayInputStream bis = new ByteArrayInputStream(userOnline.getSessionData());
-                ObjectInputStream ois = new ObjectInputStream(bis);
-                OnlineSession onlineSession = (OnlineSession) ois.readObject();
-                ois.close();
+                Object restored = ois.readObject();
+                if (!(restored instanceof OnlineSession))
+                {
+                    throw new IOException("Stored object is not an OnlineSession");
+                }
+                OnlineSession onlineSession = (OnlineSession) restored;
                 // 确保 sessionId 和 DB 一致
                 if (onlineSession.getId() == null)
                 {
@@ -44,10 +47,20 @@ public class OnlineSessionFactory implements SessionFactory
                 }
                 return onlineSession;
             }
-            catch (Exception e)
+            catch (ClassNotFoundException e)
             {
-                log.warn("deserialize OnlineSession failed, sessionId={}", userOnline.getSessionId(), e);
+                log.info("Stored session is incompatible with this application version; login required, sessionId={}",
+                        userOnline.getSessionId());
             }
+            catch (IOException e)
+            {
+                log.warn("Stored session cannot be restored; login required, sessionId={}", userOnline.getSessionId(), e);
+            }
+            // 恢复失败时返回已停止的空会话，交由 Shiro 的失效流程清理，禁止恢复旧认证信息。
+            OnlineSession invalidSession = new OnlineSession();
+            invalidSession.setId(userOnline.getSessionId());
+            invalidSession.stop();
+            return invalidSession;
         }
         // 降级：仅用基础字段重建（无认证信息，会触发重新登录）
         OnlineSession onlineSession = userOnline.getSession();

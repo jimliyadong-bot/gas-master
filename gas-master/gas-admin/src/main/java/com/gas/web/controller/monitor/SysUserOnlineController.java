@@ -16,7 +16,6 @@ import com.gas.common.core.page.TableDataInfo;
 import com.gas.common.core.session.OnlineSession;
 import com.gas.common.core.text.Convert;
 import com.gas.common.enums.BusinessType;
-import com.gas.common.enums.OnlineStatus;
 import com.gas.common.utils.ShiroUtils;
 import com.gas.framework.shiro.session.OnlineSessionDAO;
 import com.gas.system.domain.SysUserOnline;
@@ -79,9 +78,6 @@ public class SysUserOnlineController extends BaseController
                 return error("当前登录用户无法强退");
             }
             onlineSessionDAO.delete(onlineSession);
-            online.setStatus(OnlineStatus.off_line);
-            online.setSessionData(null);
-            userOnlineService.saveOnline(online);
             userOnlineService.removeUserCache(online.getLoginName(), sessionId);
         }
         return success();

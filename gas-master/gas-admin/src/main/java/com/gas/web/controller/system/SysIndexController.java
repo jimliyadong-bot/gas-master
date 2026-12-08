@@ -129,11 +129,10 @@ public class SysIndexController extends BaseController
         CookieUtils.setCookie(response, "nav-style", style);
     }
 
-    // 系统介绍
+    // 经营工作台；业务统计由独立只读接口按权限加载。
     @GetMapping("/system/main")
     public String main(ModelMap mmap)
     {
-        mmap.put("version", GasConfig.getVersion());
         return "main";
     }
 
