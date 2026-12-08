@@ -1,0 +1,118 @@
+######################################################################
+# Build Tools
+
+.gradle
+/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+######################################################################
+# IDE
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### JRebel ###
+rebel.xml
+### NetBeans ###
+nbproject/private/
+build/*
+nbbuild/
+dist/
+nbdist/
+.nb-gradle/
+
+######################################################################
+# Others
+*.log
+*.xml.versionsBackup
+*.swp
+
+!*/build/*.java
+!*/build/*.html
+!*/build/*.xml
+
+######################################################################
+# Local tooling and generated test/runtime files
+# This nested repository does not inherit the workspace .gitignore.
+.vscode/
+node_modules/
+.vite/
+.cache/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.playwright-mcp/
+.playwright/
+playwright-report/
+test-results/
+coverage/
+.nyc_output/
+logs/
+*.class
+*.pid
+*.pid.lock
+*.hprof
+*.jfr
+hs_err_pid*
+replay_pid*
+
+# Local secrets/configuration, not configuration templates
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.private.*
+*.local.properties
+application-local.yml
+application-local.yaml
+application-local.properties
+/private/
+/runtime/
+/backups/
+uploadPath/
+
+# OS/editor temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swo
+*~
+*.tmp
+*.bak
+*.orig
+
+# Excluded from submission by project preference
+*.sql
+/sql/
+*.md
+*.doc
+*.docx
+*.pdf
+docs/
+doc/
+
+# Python test scripts (other Python source files remain eligible)
+test_*.py
+*_test.py
+conftest.py
+**/tests/**/*.py
+**/test/**/*.py
+*.ps1
