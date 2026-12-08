@@ -240,11 +240,11 @@ class GasH5StationHttpTest extends M2LocalAccountingTestSupport
         Fixture f = fixture(null, 102);
         String token = bind(f);
         Path root = Path.of("").toAbsolutePath();
-        while (root != null && !Files.exists(root.resolve("h5/package.json"))) root = root.getParent();
+        while (root != null && !Files.exists(root.resolve("gas-h5/package.json"))) root = root.getParent();
         assertNotNull(root, "H5 project directory required");
         Path log = Files.createTempFile("gas-m1-live-browser-", ".log");
         Process child = new ProcessBuilder("node", "tests/station-live.acceptance.mjs")
-                .directory(root.resolve("h5").toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+                .directory(root.resolve("gas-h5").toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         try {
             try (var input = child.getOutputStream()) {
                 input.write(json.writeValueAsBytes(Map.of("backend", "http://127.0.0.1:" + port, "token", token)));
@@ -310,9 +310,9 @@ class GasH5StationHttpTest extends M2LocalAccountingTestSupport
 
     private void traceBrowser(Fixture f,Fixture other,Fixture denied,com.gas.gas.domain.GasOrder own,com.gas.gas.domain.GasOrder outside,boolean after) throws Exception
     {
-        Path root=Path.of("").toAbsolutePath();while(root!=null&&!Files.exists(root.resolve("h5/package.json")))root=root.getParent();assertNotNull(root);
+        Path root=Path.of("").toAbsolutePath();while(root!=null&&!Files.exists(root.resolve("gas-h5/package.json")))root=root.getParent();assertNotNull(root);
         Path artifacts=Files.createTempDirectory("gas-m2-trace-browser-");
-        Process child=new ProcessBuilder("node","tests/m2-trace.acceptance.mjs").directory(root.resolve("h5").toFile())
+        Process child=new ProcessBuilder("node","tests/m2-trace.acceptance.mjs").directory(root.resolve("gas-h5").toFile())
                 .redirectErrorStream(true).redirectOutput(artifacts.resolve("browser.log").toFile()).start();
         traceBrowserStopped=false;
         try {

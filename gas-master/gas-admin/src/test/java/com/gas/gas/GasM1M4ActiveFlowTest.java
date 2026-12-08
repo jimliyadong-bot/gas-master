@@ -363,7 +363,7 @@ class GasM1M4ActiveFlowTest {
     }
     private void browser(Map<String,Object> input) throws Exception {
         assertNotNull(System.getenv("PLAYWRIGHT_MODULE"),"PLAYWRIGHT_MODULE required; no skipped browser acceptance");
-        Path cwd=Path.of("..").toAbsolutePath().normalize().resolve("h5");
+        Path cwd=Path.of("..").toAbsolutePath().normalize().resolve("gas-h5");
         assertTrue(Files.isRegularFile(cwd.resolve("tests/m1-m4-live.acceptance.mjs")),"browser script path");
         Path output=Files.createTempDirectory("gas-m14-live-");
         Map<String,Object> fixture=new LinkedHashMap<>(input);fixture.put("output",output.toString());

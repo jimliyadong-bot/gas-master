@@ -155,7 +155,7 @@ class GasM5OrderReadHttpTest {
 
     @Test void realBrowserListDetailEveryHistoryTabAndExcel() throws Exception {
         assertNotNull(System.getenv("PLAYWRIGHT_MODULE"),"browser prerequisite required; no skip");
-        Path cwd=Path.of("..").toAbsolutePath().normalize().resolve("h5"),output=Files.createTempDirectory("gas-m5-orders-");
+        Path cwd=Path.of("..").toAbsolutePath().normalize().resolve("gas-h5"),output=Files.createTempDirectory("gas-m5-orders-");
         Process child=new ProcessBuilder("node","tests/m5-order-read.acceptance.mjs").directory(cwd.toFile()).redirectErrorStream(true).redirectOutput(output.resolve("browser.log").toFile()).start();browserStopped=false;
         try {
             try(var input=child.getOutputStream()){input.write(json.writeValueAsBytes(Map.of("backend",base(),"login",login,"password",password,"completed",completed,"processing",processing,"foreign",foreign,"output",output.toString())));}

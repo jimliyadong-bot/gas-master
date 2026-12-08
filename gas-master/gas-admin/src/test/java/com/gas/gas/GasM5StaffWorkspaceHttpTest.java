@@ -162,7 +162,7 @@ class GasM5StaffWorkspaceHttpTest {
     @Test void realMobileWorkspaceHandoverHistoryAndReload() throws Exception {
         assertNotNull(System.getenv("PLAYWRIGHT_MODULE"),"browser prerequisite required; never skip");
         var row=paid();proxy();long initial=shift();
-        Path output=Files.createTempDirectory("gas-m5-staff-"),cwd=Path.of("..").toAbsolutePath().normalize().resolve("h5");
+        Path output=Files.createTempDirectory("gas-m5-staff-"),cwd=Path.of("..").toAbsolutePath().normalize().resolve("gas-h5");
         var child=new ProcessBuilder("node","tests/m5-staff-workspace.acceptance.mjs").directory(cwd.toFile()).redirectErrorStream(true).redirectOutput(output.resolve("browser.log").toFile()).start();f.browserStopped=false;
         try {
             try(var input=child.getOutputStream()){input.write(json.writeValueAsBytes(Map.of("backend",base(),"token",jwt,"orderNo",row.getOrderNo(),"foreign",f.foreign,"shiftId",Long.toString(initial),"output",output.toString())));}
