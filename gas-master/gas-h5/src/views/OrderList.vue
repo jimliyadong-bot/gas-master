@@ -40,19 +40,27 @@
             <span>查看详情 <AppIcon name="chevron" :size="14" /></span>
           </div>
         </RouterLink>
-        <van-empty v-if="finished && !orders.length" description="暂无订单" />
+        <van-empty v-if="finished && !orders.length" description="暂无订单，到站扫码即可快速加气下单">
+          <div class="empty-actions">
+            <van-button type="primary" round @click="showStationEntry = true">扫码加气下单</van-button>
+            <van-button plain type="primary" round to="/member-token">出示会员码</van-button>
+          </div>
+        </van-empty>
       </van-list>
     </van-pull-refresh>
+    <StationEntrySheet v-model:show="showStationEntry" />
   </div>
 </template>
 
 <script setup>
 import AppIcon from '../components/AppIcon.vue'
+import StationEntrySheet from '../components/StationEntrySheet.vue'
 import { ref, onMounted, onUnmounted } from 'vue'
 import { myOrders } from '../api/h5'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
+const showStationEntry = ref(false)
 const access = ref('loading')
 const orders = ref([])
 const loading = ref(false)
@@ -145,6 +153,13 @@ async function onRefresh() {
 
 <style scoped>
 .access-state { padding: 36px 16px; text-align: center; }
+.empty-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 210px;
+  margin: 0 auto;
+}
 .order-card {
   position: relative;
   display: block;

@@ -70,6 +70,14 @@
     </div>
 
     <div v-if="auth.me" class="service-grid">
+      <button v-if="auth.isMember" class="service-tile" aria-label="扫码加气" @click="showStationEntry = true">
+        <div class="tile-top">
+          <span class="tile-icon tile-icon--green"><AppIcon name="station" :size="21" /></span>
+          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
+        </div>
+        <strong>扫码加气</strong>
+        <small>扫站点码或输码下单</small>
+      </button>
       <button v-if="auth.isMember" class="service-tile" aria-label="会员码" @click="$router.push('/member-token')">
         <div class="tile-top">
           <span class="tile-icon"><AppIcon name="scan" :size="21" /></span>
@@ -86,21 +94,21 @@
         <strong>优惠券</strong>
         <small>查看可用加气优惠</small>
       </button>
-      <button v-if="auth.isMember" class="service-tile" aria-label="员工入口" @click="$router.push('/staff/bind')">
-        <div class="tile-top">
-          <span class="tile-icon tile-icon--green"><AppIcon name="staff" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>员工入口</strong>
-        <small>验证手机后由后台分配</small>
-      </button>
-      <button v-if="!auth.isMember" class="service-tile" aria-label="班次工作台" @click="$router.push('/staff')">
+      <button v-if="auth.isStaff" class="service-tile" aria-label="班次工作台" @click="$router.push('/staff')">
         <div class="tile-top">
           <span class="tile-icon tile-icon--green"><AppIcon name="clock" :size="21" /></span>
           <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
         </div>
         <strong>班次工作台</strong>
         <small>查看当班与服务操作</small>
+      </button>
+      <button v-if="auth.isStationAdmin" class="service-tile" aria-label="新建采购批次" @click="$router.push('/manager/batches/new')">
+        <div class="tile-top">
+          <span class="tile-icon"><AppIcon name="plus" :size="21" /></span>
+          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
+        </div>
+        <strong>新建采购批次</strong>
+        <small>录入采购并分次补货</small>
       </button>
       <button class="service-tile" aria-label="我的" @click="$router.push('/mine')">
         <div class="tile-top">
@@ -135,20 +143,23 @@
       <small>预计气量仅供参考，以加气员确认的实际量为准。</small>
     </section>
 
-    <section v-if="loginOptions?.mockMode" class="mock-login-panel" aria-label="Mock测试登录">
+    <section v-if="loginOptions?.mockMode && !mockPanelHidden" class="mock-login-panel" aria-label="Mock测试登录">
       <div class="mock-login-heading">
         <div>
           <span class="mock-tag">DEV</span>
           <strong>测试用户登录</strong>
         </div>
-        <span>仅 Mock 环境</span>
+        <div class="mock-login-controls">
+          <span>仅 Mock 环境</span>
+          <button type="button" class="mock-toggle-btn" @click="toggleMockPanel">隐藏</button>
+        </div>
       </div>
       <p>三个用户相互独立，分别绑定手机号；加气员和站管仍由后台分配。</p>
       <div class="mock-login-users">
         <button v-for="user in loginOptions.users" :key="user.code" type="button"
                 :class="{ 'is-selected': user.code === loginOptions.selectedUser }"
                 :disabled="loginBusy" @click="onMockLogin(user.code)">
-          {{ user.label }}
+          {{ mockUserLabel(user) }}
         </button>
       </div>
       <p class="mock-login-hint">{{ rememberedLabel ? `本浏览器上次选择：${rememberedLabel}。` : '' }}同时测试多人，请使用不同浏览器或独立浏览器配置文件。同一浏览器的标签页共享登录状态。</p>
@@ -159,22 +170,46 @@
     </div>
 
     <p class="home-footer">CLEAN ENERGY · 便捷服务 · 清晰记录</p>
+    <div v-if="loginOptions?.mockMode && mockPanelHidden" class="mock-restore-wrap">
+      <button type="button" class="mock-restore-btn" @click="toggleMockPanel">显示测试登录</button>
+    </div>
+    <StationEntrySheet v-model:show="showStationEntry" />
   </div>
 </template>
 
 <script setup>
 import AppIcon from '../components/AppIcon.vue'
+import StationEntrySheet from '../components/StationEntrySheet.vue'
 import { onMounted, computed, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
 import { goAuth, fetchLoginOptions } from '../api/request'
 
 const auth = useAuthStore()
+const showStationEntry = ref(false)
 const roleText = computed(() => ROLE_TEXT[auth.me?.role] || auth.me?.role || '')
 const loginOptions = ref(null)
 const loginOptionsError = ref(false)
 const loginOptionsLoading = ref(false)
 const loginBusy = ref(false)
-const rememberedLabel = computed(() => loginOptions.value?.users.find(user => user.code === loginOptions.value.selectedUser)?.label)
+const mockPanelHidden = ref((() => { try { return localStorage.getItem('gas_mock_panel_hidden') === '1' } catch { return false } })())
+const MOCK_USER_LABELS = {
+  'test-user-1': '加气员',
+  'test-user-2': '站点管理员',
+  'test-user-3': '待定',
+  MOCK: '消费者'
+}
+function mockUserLabel(user) {
+  return MOCK_USER_LABELS[user?.code] || user?.label || ''
+}
+const rememberedLabel = computed(() => {
+  const user = loginOptions.value?.users.find(u => u.code === loginOptions.value.selectedUser)
+  return user ? mockUserLabel(user) : ''
+})
+
+function toggleMockPanel() {
+  mockPanelHidden.value = !mockPanelHidden.value
+  try { localStorage.setItem('gas_mock_panel_hidden', mockPanelHidden.value ? '1' : '0') } catch {}
+}
 
 const ROLE_TEXT = {
   MEMBER: '消费者',
@@ -593,13 +628,34 @@ onMounted(async () => {
   letter-spacing: 0.08em;
 }
 .mock-login-heading strong { font-size: 13px; font-weight: 700; }
-.mock-login-heading > span {
+.mock-login-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mock-login-controls > span {
   font-size: 10px;
   font-weight: 600;
   color: var(--muted);
   background: #eaf0f8;
   padding: 2px 7px;
   border-radius: 999px;
+}
+.mock-toggle-btn {
+  border: 1px solid #d2dfef;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--muted);
+  padding: 2px 9px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.mock-toggle-btn:hover {
+  color: var(--brand-deep);
+  border-color: #9ec2fa;
+  background: #edf4ff;
 }
 .mock-login-panel p {
   font-size: 11px;
@@ -657,5 +713,24 @@ onMounted(async () => {
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.12em;
+}
+.mock-restore-wrap {
+  margin-top: 10px;
+  text-align: center;
+}
+.mock-restore-btn {
+  border: 1px dashed #cbd8e8;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-2);
+  padding: 4px 12px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mock-restore-btn:hover {
+  color: var(--brand-deep);
+  border-color: #9ec2fa;
+  background: #f4f8ff;
 }
 </style>

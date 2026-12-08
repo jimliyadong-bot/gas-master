@@ -40,10 +40,10 @@ public class H5WxController extends BaseController
     private static final long LOGIN_CODE_TTL_MILLIS = 60_000L;
     private static final String MOCK_USER_COOKIE = "gas_mock_user";
     private static final List<Map<String, String>> MOCK_USERS = List.of(
-            Map.of("code", "test-user-1", "label", "测试用户 1"),
-            Map.of("code", "test-user-2", "label", "测试用户 2"),
-            Map.of("code", "test-user-3", "label", "测试用户 3"),
-            Map.of("code", "MOCK", "label", "原默认用户"));
+            Map.of("code", "test-user-1", "label", "加气员"),
+            Map.of("code", "test-user-2", "label", "站点管理员"),
+            Map.of("code", "test-user-3", "label", "待定"),
+            Map.of("code", "MOCK", "label", "消费者"));
 
     @Autowired
     private IWxApiService wxApiService;

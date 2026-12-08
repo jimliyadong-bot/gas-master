@@ -195,11 +195,15 @@ test('H5 UI: page icons do not depend on global registration; service links stil
       }
     }
     state.role = 'MEMBER'
-    for (const [label, path] of [['会员码', '/member-token'], ['优惠券', '/coupons'], ['员工入口', '/staff/bind'], ['我的', '/mine']]) {
+    state.phoneBound = true
+    for (const [label, path] of [['会员码', '/member-token'], ['优惠券', '/coupons'], ['我的', '/mine']]) {
       await page.goto(`${origin}/index`)
       await page.getByRole('button', { name: label, exact: true }).click()
       await page.waitForURL(`${origin}${path}`)
     }
+    await page.goto(`${origin}/index`)
+    await page.getByRole('button', { name: '扫码加气', exact: true }).click()
+    await page.getByText('扫码进站加气', { exact: true }).waitFor()
     assert.deepEqual(state.errors, [])
     assert.deepEqual(state.unexpected, [])
   } finally { await context.close() }

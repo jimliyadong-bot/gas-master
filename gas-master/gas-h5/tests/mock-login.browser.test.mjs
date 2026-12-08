@@ -21,8 +21,12 @@ before(async () => {
 })
 after(async () => { try { await browser?.close() } finally { await server?.close() } })
 
-const users = [1, 2, 3].map(n => ({ code: `test-user-${n}`, label: `测试用户 ${n}` }))
-users.push({ code: 'MOCK', label: '原默认用户' })
+const users = [
+  { code: 'test-user-1', label: '加气员' },
+  { code: 'test-user-2', label: '站点管理员' },
+  { code: 'test-user-3', label: '待定' },
+  { code: 'MOCK', label: '消费者' }
+]
 async function fixture(width = 390) {
   const context = await browser.newContext({ viewport: { width, height: 844 } })
   const state = { mode: true, failOptions: false, expire: false, sequence: 0,
@@ -91,9 +95,10 @@ async function fixture(width = 390) {
 }
 
 async function selectUser(page, number) {
-  await page.getByRole('button', { name: `测试用户 ${number}`, exact: true }).click()
+  const label = users[number - 1].label
+  await page.getByRole('button', { name: label, exact: true }).click()
   await page.getByRole('button', { name: '验证手机号', exact: true }).waitFor()
-  await page.locator('.mock-login-hint').filter({ hasText: `本浏览器上次选择：测试用户 ${number}` }).waitFor()
+  await page.locator('.mock-login-hint').filter({ hasText: `本浏览器上次选择：${label}` }).waitFor()
   assert.ok(!page.url().includes('h5_code='), 'exchange code removed from address')
 }
 
@@ -148,8 +153,8 @@ test('switching preserves business drafts, original account, and logout remember
     await page.getByRole('button', { name: '验证手机号', exact: true }).waitFor()
     assert.equal(state.authorizations.at(-1).selected, 'test-user-2')
     assert.equal(state.authorizations.at(-1).explicit, null)
-    await page.getByRole('button', { name: '原默认用户', exact: true }).click()
-    await page.locator('.mock-login-hint').filter({ hasText: '本浏览器上次选择：原默认用户' }).waitFor()
+    await page.getByRole('button', { name: '消费者', exact: true }).click()
+    await page.locator('.mock-login-hint').filter({ hasText: '本浏览器上次选择：消费者' }).waitFor()
     assert.equal(state.tokens.get(await page.evaluate(() => localStorage.getItem('h5_token'))), 'MOCK')
   } finally { await clean() }
 })
@@ -180,7 +185,7 @@ test('capability failure blocks accidental default login, retries, and layouts f
     assert.equal(state.authorizations.length, 0)
     state.failOptions = false
     await page.getByRole('button', { name: '重试', exact: true }).click()
-    await page.getByRole('button', { name: '测试用户 3', exact: true }).waitFor()
+    await page.getByRole('button', { name: '待定', exact: true }).waitFor()
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 })
       await page.evaluate(() => document.fonts.ready)

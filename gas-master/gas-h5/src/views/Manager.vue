@@ -12,7 +12,7 @@
       <p class="manager-sub">{{ overview ? `采购商 · ${overview.buyerName || '—'}` : '独立库存，分项记账，掌握本站补货进度。' }}</p>
       <div class="manager-hero-actions">
         <van-button block round type="primary" class="hero-create-btn" aria-label="新建采购批次" icon="plus" :disabled="!overview" @click="$router.push('/manager/batches/new')">新建采购批次</van-button>
-        <van-button block round plain class="hero-staff-btn" @click="$router.push('/staff')">查看员工班次工作台</van-button>
+        <van-button block round plain class="hero-staff-btn" @click="$router.push('/staff')">班次监管 / 强制交班</van-button>
       </div>
     </section>
 

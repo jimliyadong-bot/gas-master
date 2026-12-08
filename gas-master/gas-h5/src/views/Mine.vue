@@ -11,7 +11,7 @@
           <div class="profile-copy">
             <p class="profile-eyebrow">MY ACCOUNT</p>
             <h1>{{ roleText }}</h1>
-            <p class="profile-sub">{{ auth.isMember ? (auth.me.phone || '绑定手机，开启便捷加气') : `站点 #${auth.me.stationId || '—'} · 移动工作账号` }}</p>
+            <p class="profile-sub">{{ auth.isMember ? (auth.me.phone || '绑定手机，开启便捷加气') : `${auth.me.stationName || `站点 #${auth.me.stationId || '—'}`} · 移动工作账号` }}</p>
           </div>
         </div>
         <div class="profile-meta-strip">
@@ -29,14 +29,16 @@
       <van-cell-group inset title="账号与服务">
         <van-cell title="身份" :value="roleText" />
         <van-cell title="H5用户编号" :value="String(auth.me.memberId || '')" />
-        <van-cell title="工作身份" is-link @click="$router.push('/staff/bind')" />
-        <van-cell title="手机号" :value="auth.me.phone || '未绑定'" is-link
+        <van-cell title="手机号" :value="auth.me.phone || '未绑定'" :is-link="!auth.phoneBound"
                   @click="!auth.phoneBound && $router.push('/bind')" />
         <van-cell v-if="auth.me.stationId" title="所属站点" :value="auth.me.stationName || `站点 #${auth.me.stationId}`" />
         <van-cell v-if="auth.isStationAdmin" icon="shop-o" title="本站采购与补货" is-link @click="$router.push('/manager')" />
+        <van-cell v-if="auth.isStationAdmin" icon="clock-o" title="班次监管 / 强制交班" is-link @click="$router.push('/staff')" />
+        <van-cell v-if="auth.isStaff" icon="clock-o" title="员工工作台" is-link @click="$router.push('/staff')" />
         <van-cell v-if="auth.isMember" icon="qr" title="会员码" is-link @click="$router.push('/member-token')" />
         <van-cell v-if="auth.isMember" icon="orders-o" title="我的订单" is-link @click="$router.push('/orders')" />
         <van-cell v-if="auth.isMember" icon="coupon-o" title="优惠券" is-link @click="$router.push('/coupons')" />
+        <van-cell :title="auth.isMember ? '员工身份认证' : '工作身份'" is-link @click="$router.push('/staff/bind')" />
       </van-cell-group>
 
       <div class="actions">
