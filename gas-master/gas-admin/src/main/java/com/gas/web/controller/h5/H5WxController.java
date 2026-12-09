@@ -122,10 +122,16 @@ public class H5WxController extends BaseController
         }
         String redirect = authorization.value;
         H5User user = authService.loginByCode(code);
-        String loginCode = randomCode();
-        loginCodes.put(loginCode, new ExpiringValue(tokenService.issue(user), LOGIN_CODE_TTL_MILLIS));
         String separator = redirect.contains("?") ? "&" : "?";
-        return "redirect:" + redirect + separator + "h5_code=" + loginCode;
+        return "redirect:" + redirect + separator + "h5_code=" + issueLoginCode(user);
+    }
+
+    String issueLoginCode(H5User authenticatedUser)
+    {
+        removeExpired();
+        String loginCode = randomCode();
+        loginCodes.put(loginCode, new ExpiringValue(tokenService.issue(authenticatedUser), LOGIN_CODE_TTL_MILLIS));
+        return loginCode;
     }
 
     /** 一次性、60 秒有效的登录码换 JWT；前端通过 XHR 获取，避免令牌进入 URL/代理日志 */

@@ -32,7 +32,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
-import org.yaml.snakeyaml.Yaml;
 import com.gas.common.core.domain.entity.SysUser;
 import com.gas.common.core.session.OnlineSession;
 import com.gas.common.utils.ShiroUtils;
@@ -71,20 +70,11 @@ class GasRedisSessionConcurrencyTest
     private Client second;
     private SysUserOnlineServiceImpl online;
 
-    @BeforeAll @SuppressWarnings("unchecked")
+    @BeforeAll
     static void initialize() throws Exception
     {
         assertTrue(TABLE.matches("gas_redis_session_test_[0-9a-f]{16}"));
-        // Reuse local credentials without logging them. The destination is fixed and allowlisted.
-        Map<String,Object> config;
-        try (var in = GasRedisSessionConcurrencyTest.class.getResourceAsStream("/application-druid.yml"))
-        { config = new Yaml().load(in); }
-        Map<String,Object> spring = (Map<String,Object>) config.get("spring");
-        Map<String,Object> ds = (Map<String,Object>) spring.get("datasource");
-        Map<String,Object> druid = (Map<String,Object>) ds.get("druid");
-        Map<String,Object> master = (Map<String,Object>) druid.get("master");
-        dataSource = new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/ry?useSSL=false&serverTimezone=Asia/Shanghai",
-                Objects.toString(master.get("username")), Objects.toString(master.get("password")));
+        dataSource = GasLocalTestTarget.localFixtureDataSource();
         jdbc = new JdbcTemplate(dataSource);
         assertEquals("ry", jdbc.queryForObject("select database()", String.class));
         assertEquals(3306, jdbc.queryForObject("select @@port", Integer.class));

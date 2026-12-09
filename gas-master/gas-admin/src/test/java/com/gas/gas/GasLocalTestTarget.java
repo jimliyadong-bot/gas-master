@@ -4,6 +4,7 @@ import java.nio.file.*;
 import java.sql.*;
 import java.util.Objects;
 import javax.sql.DataSource;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -18,6 +19,16 @@ final class GasLocalTestTarget
     private static final JsonNode TARGET = load();
     private static final String PRIVATE_JWT = java.util.UUID.randomUUID().toString()+java.util.UUID.randomUUID();
     private GasLocalTestTarget() { }
+
+    static DriverManagerDataSource localFixtureDataSource() {
+        require(!isPrivate(), "The fixed local ry fixture cannot run with a private test target");
+        String username = System.getenv("GAS_TEST_DB_USERNAME");
+        String password = System.getenv("GAS_TEST_DB_PASSWORD");
+        require(username != null && !username.isBlank(), "Set GAS_TEST_DB_USERNAME for local MySQL fixtures");
+        require(password != null && !password.isBlank(), "Set GAS_TEST_DB_PASSWORD for local MySQL fixtures");
+        return new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/ry?useSSL=false&serverTimezone=Asia/Shanghai",
+                username, password);
+    }
     static boolean isPrivate() { return TARGET != null; }
     static String catalog() { return isPrivate() ? TARGET.path("catalog").asText() : "ry"; }
     static String mode() { return isPrivate() ? TARGET.path("mode").asText() : "LEGACY"; }

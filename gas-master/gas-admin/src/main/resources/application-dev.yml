@@ -1,0 +1,9 @@
+spring:
+  config:
+    import: "optional:file:${LOCALAPPDATA:${user.home}/.config}/gas/local-backend/local.private.properties"
+  datasource:
+    druid:
+      master:
+        url: "${GAS_DEV_DB_URL:jdbc:mysql://127.0.0.1:3306/gas_dev?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8}"
+        username: ${GAS_DEV_DB_USERNAME:}
+        password: ${GAS_DEV_DB_PASSWORD:}

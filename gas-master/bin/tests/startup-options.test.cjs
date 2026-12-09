@@ -31,6 +31,8 @@ public class JvmOptionsProbe {
         System.out.println("probe.name=" + System.getProperty("name"));
         System.out.println("probe.timezone=" + System.getProperty("user.timezone"));
         System.out.println("probe.heap=" + Runtime.getRuntime().maxMemory());
+        System.out.println("probe.args=" + String.join("|", args));
+        System.exit(Integer.parseInt(System.getenv().getOrDefault("GAS_JVM_PROBE_EXIT", "0")));
     }
 }
 `)
@@ -84,4 +86,19 @@ test('shell checkout uses LF and obsolete JVM options are absent', () => {
   for (const content of [shell, batch]) {
     assert.doesNotMatch(content, /PrintGCDateStamps|PrintGCDetails|UseParallelOldGC/)
   }
+})
+
+test('Windows dev launcher runs the JAR and returns its exit code', { skip: process.platform !== 'win32' }, () => {
+  const checkout = path.join(fixture, 'project with spaces')
+  const target = path.join(checkout, 'gas-admin', 'target')
+  fs.mkdirSync(path.join(checkout, 'bin'), { recursive: true })
+  fs.mkdirSync(target, { recursive: true })
+  fs.copyFileSync(path.join(root, 'bin', 'run.bat'), path.join(checkout, 'bin', 'run.bat'))
+  fs.copyFileSync(probe, path.join(target, 'gas-admin.jar'))
+  const result = spawnSync(process.env.ComSpec, ['/d', '/c', 'bin\\run.bat'], {
+    cwd: checkout, env: { ...process.env, GAS_JVM_PROBE_EXIT: '37' }, encoding: 'utf8', timeout: 30000, windowsHide: true
+  })
+  assert.ifError(result.error)
+  assert.equal(result.status, 37, result.stderr)
+  assert.match(result.stdout, /probe\.args=--spring\.profiles\.active=dev\|--server\.address=127\.0\.0\.1\|/)
 })

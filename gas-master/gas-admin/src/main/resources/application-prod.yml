@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    druid:
+      master:
+        url: ${GAS_DB_URL:}
+        username: ${GAS_DB_USERNAME:}
+        password: ${GAS_DB_PASSWORD:}
+      statViewServlet:
+        enabled: false
+
+gas:
+  redis:
+    namespace: ${GAS_REDIS_NAMESPACE:gas:prod:cache:v2}

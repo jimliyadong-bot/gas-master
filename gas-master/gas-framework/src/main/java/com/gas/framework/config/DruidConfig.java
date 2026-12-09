@@ -2,6 +2,7 @@ package com.gas.framework.config;
 
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import javax.sql.DataSource;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -10,6 +11,8 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.env.Environment;
+import org.springframework.util.StringUtils;
 import com.alibaba.druid.pool.DruidDataSource;
 import com.alibaba.druid.spring.boot4.autoconfigure.DruidDataSourceBuilder;
 import com.alibaba.druid.spring.boot4.autoconfigure.properties.DruidStatProperties;
@@ -34,10 +37,49 @@ public class DruidConfig
 {
     @Bean
     @ConfigurationProperties("spring.datasource.druid.master")
-    public DataSource masterDataSource(DruidProperties druidProperties)
+    public DataSource masterDataSource(DruidProperties druidProperties, Environment environment)
     {
+        validateMasterSettings(environment);
         DruidDataSource dataSource = DruidDataSourceBuilder.create().build();
         return druidProperties.dataSource(dataSource);
+    }
+
+    private static void validateMasterSettings(Environment environment)
+    {
+        boolean dev = environment.matchesProfiles("dev");
+        boolean prod = environment.matchesProfiles("prod");
+        String prefix = "spring.datasource.druid.master.";
+        if (dev && prod)
+        {
+            throw new IllegalStateException("数据库环境 dev 和 prod 不能同时启用");
+        }
+        if (!dev && !prod && !StringUtils.hasText(environment.getProperty(prefix + "url")))
+        {
+            throw new IllegalStateException("请选择数据库环境：SPRING_PROFILES_ACTIVE=dev 或 prod");
+        }
+        for (String field : new String[] { "url", "username", "password" })
+        {
+            String property = prefix + field;
+            String value = environment.getProperty(property);
+            String suffix = field.toUpperCase(Locale.ROOT);
+            if (prod)
+            {
+                String variable = "GAS_DB_" + suffix;
+                String expected = environment.getProperty(variable);
+                if (!StringUtils.hasText(expected))
+                {
+                    throw new IllegalStateException("缺少数据库配置 " + variable);
+                }
+                if (!expected.equals(value))
+                {
+                    throw new IllegalStateException("生产数据库配置冲突：" + property + " 与 " + variable + " 不一致");
+                }
+            }
+            else if (!StringUtils.hasText(value))
+            {
+                throw new IllegalStateException("缺少数据库配置 " + (dev ? "GAS_DEV_DB_" + suffix : property));
+            }
+        }
     }
 
     @Bean

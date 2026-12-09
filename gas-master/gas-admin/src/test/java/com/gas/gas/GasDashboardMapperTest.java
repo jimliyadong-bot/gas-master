@@ -15,8 +15,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mybatis.spring.SqlSessionTemplate;
 import org.mybatis.spring.transaction.SpringManagedTransactionFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.yaml.snakeyaml.Yaml;
 import com.gas.gas.mapper.GasDashboardMapper;
 
 /** Real MySQL aggregation on owned projection tables, never business-row writes or application startup. */
@@ -39,12 +37,8 @@ class GasDashboardMapperTest {
         COLUMNS.put("gas_inventory_pool","pool_id,station_id,gas_type,total_in,adjusted,consumed,reserved,alert_threshold");
     }
     static String table(String source){assertTrue(COLUMNS.containsKey(source));return PREFIX+new ArrayList<>(COLUMNS.keySet()).indexOf(source);}
-    @BeforeAll @SuppressWarnings("unchecked") static void open() throws Exception {
-        Map<String,Object> config;
-        try(var in=GasDashboardMapperTest.class.getResourceAsStream("/application-druid.yml")){config=new Yaml().load(in);}
-        var spring=(Map<String,Object>)config.get("spring");var ds=(Map<String,Object>)spring.get("datasource");
-        var druid=(Map<String,Object>)ds.get("druid");var master=(Map<String,Object>)druid.get("master");
-        var dataSource=new DriverManagerDataSource("jdbc:mysql://127.0.0.1:3306/ry?useSSL=false&serverTimezone=Asia/Shanghai",Objects.toString(master.get("username")),Objects.toString(master.get("password")));
+    @BeforeAll static void open() throws Exception {
+        var dataSource=GasLocalTestTarget.localFixtureDataSource();
         jdbc=new JdbcTemplate(dataSource);assertEquals("ry",jdbc.queryForObject("select database()",String.class));
         assertEquals(3306,jdbc.queryForObject("select @@port",Integer.class));
         // Read actual installed column types; projection tables deliberately omit write constraints.
