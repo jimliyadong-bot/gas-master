@@ -37,7 +37,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<where>
             <if test="params.m5StationScope != null">AND m.station_id = #{params.m5StationScope}</if>
             <if test="params.beginDate != null and params.beginDate != ''">AND m.create_time &gt;= #{params.beginDate}</if>
-            <if test="params.endDate != null and params.endDate != ''">AND m.create_time &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)</if>
+            <if test="params.endDate != null and params.endDate != ''">AND m.create_time &lt;= concat(#{params.endDate}, ' 23:59:59.999999')</if>
 			<if test="remindType != null and remindType != ''">
 				AND m.remind_type = #{remindType}
 			</if>
@@ -77,6 +77,55 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where m.status = 'PENDING' and m.plan_send_at &lt;= sysdate()
 		order by m.plan_send_at
 	</select>
+
+    <select id="selectPendingPage" resultMap="GasRemindResult">
+        <include refid="selectRemindVo"/>
+        where m.status = 'PENDING' and m.plan_send_at &lt;= sysdate() and m.remind_id &gt; #{after}
+        order by m.remind_id limit 200
+    </select>
+
+    <select id="selectBatchBalances" resultType="com.gas.gas.mapper.GasRemindMapper$BatchBalance">
+        select b.batch_id as batchId, b.batch_no as batchNo, b.station_id as stationId, b.buyer_id as buyerId,
+               b.qty as quantity, r.remaining, coalesce(bu.invoice_remind_ratio,20) as ratio,
+               exists(select 1 from gas_remind m where m.remind_type='BATCH_EMPTY'
+                      and m.batch_id=b.batch_id and m.pool_id=0) as emptyRecorded,
+               exists(select 1 from gas_remind m where m.remind_type='BATCH_NEAR_EMPTY'
+                      and m.batch_id=b.batch_id and m.pool_id=0) as nearRecorded
+        from (
+            select batch_id, sum(qty + adjusted - consumed) as remaining from gas_purchase_receipt
+            where batch_id in <foreach collection="batchIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+            group by batch_id
+        ) r join gas_purchase_batch b on b.batch_id=r.batch_id
+        left join gas_buyer bu on bu.buyer_id=b.buyer_id
+        where b.station_id=#{stationId} and b.gas_type=#{gasType}
+        order by b.batch_id
+    </select>
+
+    <select id="selectInvoicePage" resultType="com.gas.gas.mapper.GasRemindMapper$InvoiceCandidate">
+        with page as (
+            select batch_id, batch_no, station_id, buyer_id, qty from gas_purchase_batch
+            where invoice_status='UNINVOICED' and batch_id &gt; #{after}
+            order by batch_id limit 200
+        ), balances as (
+            select r.batch_id, sum(r.qty+r.adjusted-r.consumed) as remaining
+            from gas_purchase_receipt r join page p on p.batch_id=r.batch_id group by r.batch_id
+        ), history as (
+            select m.batch_id,
+                   max(case when m.remind_type='BATCH_EMPTY' then m.create_time end) as emptyAt,
+                   max(case when m.remind_type='BATCH_NEAR_EMPTY' then 1 else 0 end) as nearRecorded,
+                   sum(case when m.remind_type='BATCH_UNINVOICED' then 1 else 0 end) as sentCount
+            from gas_remind m join page p on p.batch_id=m.batch_id
+            where m.pool_id=0 and m.remind_type in ('BATCH_EMPTY','BATCH_NEAR_EMPTY','BATCH_UNINVOICED') group by m.batch_id
+        )
+        select p.batch_id as batchId, p.batch_no as batchNo, p.station_id as stationId, p.buyer_id as buyerId,
+               h.emptyAt, coalesce(r.remaining,0) as remaining, coalesce(b.invoice_remind_days,7) as days,
+               coalesce(b.invoice_remind_max,3) as maxCount, coalesce(h.sentCount,0)+1 as nextSeq,
+               p.qty as quantity, coalesce(b.invoice_remind_ratio,20) as ratio,
+               (r.batch_id is not null) as hasReceipts, coalesce(h.nearRecorded,0) as nearRecorded
+        from page p left join gas_buyer b on b.buyer_id=p.buyer_id
+        left join balances r on r.batch_id=p.batch_id left join history h on h.batch_id=p.batch_id
+        order by p.batch_id
+    </select>
 
 	<update id="updateStatus">
 		update gas_remind set status = #{status}, sent_at = sysdate() where remind_id = #{remindId}

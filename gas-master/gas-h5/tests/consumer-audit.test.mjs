@@ -40,7 +40,7 @@ async function fixture(width = 390) {
     const request = route.request(), url = new URL(request.url()), path = url.pathname
     if (!path.startsWith('/api/')) return route.continue()
     state.calls.push({ method: request.method(), path, data: request.postDataJSON(), query: url.search })
-    const ok = data => route.fulfill({ json: { code: 0, data } })
+    const ok = data => route.fulfill({ json: { code: 0, data, realPaymentAvailable: state.paymentAvailable !== false } })
     const fail = () => route.fulfill({ status: 503, json: { code: 500, msg: '测试网络异常' } })
     if (path === '/api/h5/c/me') return ok({ memberId: 71, role: 'MEMBER', phoneBound: state.bound, phone: '138****0071', authVersion: 1, bindingId: null })
     if (path.startsWith('/api/h5/c/station/')) {
@@ -325,5 +325,25 @@ test('Phone binding returns to the scanned station with the replaced token', { s
     await page.getByPlaceholder('请输入加气金额（元）').waitFor()
     assert.ok(page.url().endsWith('/station/test-station'))
     assert.equal(await page.evaluate(() => localStorage.getItem('h5_token')), 'fixture-new-bound-token')
+  } finally { await clean(context, state) }
+})
+
+test('offline payment channel preserves the order and never starts a payment or cashier redirect', { skip: !enabled, timeout: 30000 }, async () => {
+  const { context, page, state } = await fixture()
+  try {
+    state.paymentAvailable = false
+    state.orderStatus = 'WAIT_PAY'
+    await page.goto(origin + '/station/owned')
+    await page.locator('input').first().fill('30.00')
+    await page.getByText('线上支付暂未开放，提交后订单将保持待支付。').waitFor()
+    await page.getByRole('button', { name: '提交订单' }).click()
+    await page.waitForURL('**/order/AUDIT001')
+    await page.getByRole('button', { name: '刷新状态' }).waitFor()
+    assert.equal(await page.getByRole('button', { name: '继续支付' }).count(), 0)
+    const reads = () => state.calls.filter(call => call.path === '/api/h5/c/order/AUDIT001').length
+    const initial = reads()
+    await page.waitForTimeout(3300)
+    assert.equal(reads(), initial)
+    assert.equal(state.calls.filter(call => call.path.endsWith('/pay')).length, 0)
   } finally { await clean(context, state) }
 })

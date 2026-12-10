@@ -42,6 +42,7 @@
           <van-cell v-if="!preview.rehearsal" title="优惠" :value="`-¥${preview.discountAmount}`" value-class="discount-value" />
           <van-cell title="应付" :value="`¥${preview.payAmount}`" value-class="amount" class="pay-total-cell" />
         </van-cell-group>
+        <div v-if="!preview.rehearsal && !preview.realPaymentAvailable" class="tip">线上支付暂未开放，提交后订单将保持待支付。</div>
         <div class="tip">{{ preview.rehearsal ? '演练订单，不收款、不加气' : '预计气量按原价计算，仅供参考；每单最多使用一张优惠券' }}</div>
       </div>
 
@@ -153,7 +154,7 @@ async function doPreview() {
   try {
     const res = await previewOrder(currentGun, orderAmount, couponId, identity)
     if (!live || sequence !== previewSequence) return
-    preview.value = res.data
+    preview.value = { ...res.data, realPaymentAvailable: res.realPaymentAvailable === true }
   } catch (e) {
     if (sequence !== previewSequence) return
     preview.value = null
@@ -181,6 +182,11 @@ async function onSubmit() {
     identity.assertCurrent()
     if (!created.data?.orderNo) throw new Error('订单结果待确认')
     draft.complete()
+    if (!created.data.rehearsal && created.realPaymentAvailable !== true) {
+      showToast('订单已创建，线上支付暂未开放')
+      router.replace('/order/' + encodeURIComponent(created.data.orderNo))
+      return
+    }
     let pay
     try { pay = await payOrder(created.data.orderNo, identity) }
     catch (error) {

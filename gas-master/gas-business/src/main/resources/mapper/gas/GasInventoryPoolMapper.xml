@@ -49,6 +49,18 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		order by p.station_id, p.gas_type
 	</select>
 
+    <select id="selectAlertForUpdate" resultMap="GasInventoryPoolResult" useCache="false" flushCache="true">
+        <include refid="selectPoolVo"/>
+        where p.station_id = #{stationId} and p.gas_type = #{gasType} and p.alert_threshold is not null
+        for update of p
+    </select>
+
+    <select id="selectAlertPage" resultMap="GasInventoryPoolResult" useCache="false" flushCache="true">
+        <include refid="selectPoolVo"/>
+        where p.pool_id &gt; #{after} and p.alert_threshold is not null
+        order by p.pool_id limit 200 for update of p
+    </select>
+
 	<select id="selectPoolById" parameterType="Long" resultMap="GasInventoryPoolResult">
 		<include refid="selectPoolVo"/>
 		where p.pool_id = #{poolId}

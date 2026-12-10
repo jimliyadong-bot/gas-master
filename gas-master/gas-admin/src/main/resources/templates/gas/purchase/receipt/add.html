@@ -38,16 +38,14 @@
 		</form>
 	</div>
 	<th:block th:include="include :: footer" />
-	<script type="text/javascript">
+	<script th:src="@{/ruoyi/js/admin-write.js}"></script>
+	<script th:inline="javascript">
 		var prefix = ctx + "gas/purchase/receipt";
 
+		const submitCommand = bindAdminWrite(document.getElementById("form-receipt-add"), prefix + "/add", [[${@permission.getPrincipalProperty('userId').toString()}]]);
 		function submitHandler() {
 			if ($.validate.form()) {
-				$.operate.save(prefix + "/add", $("#form-receipt-add").serialize(), function(result) {
-					if (result.code === 0) {
-						$.modal.msgSuccess(result.msg);
-					}
-				});
+				submitCommand();
 			}
 		}
 	</script>

@@ -15,7 +15,6 @@ import com.gas.common.annotation.Log;
 import com.gas.common.core.controller.BaseController;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.core.page.TableDataInfo;
-import com.gas.common.core.text.Convert;
 import com.gas.common.enums.BusinessType;
 import com.gas.common.utils.StringUtils;
 import com.gas.common.utils.poi.ExcelUtil;
@@ -33,6 +32,8 @@ import com.gas.gas.service.IGasStationService;
 @RequestMapping("/gas/gun")
 public class GasGunController extends BaseController
 {
+    @Autowired private GasStationAccess access;
+
     private String prefix = "gas/gun";
 
     @Autowired
@@ -45,6 +46,7 @@ public class GasGunController extends BaseController
     @GetMapping()
     public String gun()
     {
+        access.scopedStationId("gas:gun:list");
         return prefix + "/gun";
     }
 
@@ -53,6 +55,8 @@ public class GasGunController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasGun gun)
     {
+        Long scope = access.scopedStationId("gas:gun:list");
+        if (scope != null) gun.setStationId(scope);
         startPage();
         List<GasGun> list = gunService.selectGunList(gun);
         return getDataTable(list);
@@ -64,22 +68,28 @@ public class GasGunController extends BaseController
     @ResponseBody
     public AjaxResult export(GasGun gun)
     {
-        List<GasGun> list = gunService.selectGunList(gun);
+        Long scope = access.scopedStationId("gas:gun:list", "gas:gun:export");
+        if (scope != null) gun.setStationId(scope);
+        List<GasGun> list = GasManagementSupport.exportRows(() -> gunService.selectGunList(gun));
         ExcelUtil<GasGun> util = new ExcelUtil<GasGun>(GasGun.class);
         return util.exportExcel(list, "枪号数据");
     }
 
     @Log(title = "枪号管理", businessType = BusinessType.DELETE)
     @RequiresPermissions("gas:gun:remove")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/remove")
     @ResponseBody
     public AjaxResult remove(String ids)
     {
+        Long scope = access.scopedStationId("gas:gun:remove");
         if (StringUtils.isEmpty(ids))
         {
             return error("请选择要删除的枪号");
         }
-        return toAjax(gunService.deleteGunByIds(Convert.toLongArray(ids)));
+        Long[] targets = GasManagementSupport.ids(ids);
+        for (Long id : targets) checkGun(scope, id);
+        return toAjax(gunService.deleteGunByIds(targets));
     }
 
     /**
@@ -89,16 +99,18 @@ public class GasGunController extends BaseController
     @GetMapping("/add")
     public String add(ModelMap mmap)
     {
-        mmap.put("stations", activeStations());
+        mmap.put("stations", activeStations(access.scopedStationId("gas:gun:add")));
         return prefix + "/add";
     }
 
     @Log(title = "枪号管理", businessType = BusinessType.INSERT)
     @RequiresPermissions("gas:gun:add")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/add")
     @ResponseBody
     public AjaxResult addSave(@Validated GasGun gun)
     {
+        access.requireStation(gun.getStationId(), "gas:gun:add");
         if (!gunService.checkGunUnique(gun))
         {
             return error("新增失败，该站点下已存在枪号[" + gun.getGunNo() + "]");
@@ -114,17 +126,22 @@ public class GasGunController extends BaseController
     @GetMapping("/edit/{gunId}")
     public String edit(@PathVariable("gunId") Long gunId, ModelMap mmap)
     {
-        mmap.put("gun", gunService.selectGunById(gunId));
-        mmap.put("stations", activeStations());
+        Long scope = access.scopedStationId("gas:gun:edit");
+        mmap.put("gun", checkGun(scope, gunId));
+        mmap.put("stations", activeStations(scope));
         return prefix + "/edit";
     }
 
     @Log(title = "枪号管理", businessType = BusinessType.UPDATE)
     @RequiresPermissions("gas:gun:edit")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/edit")
     @ResponseBody
     public AjaxResult editSave(@Validated GasGun gun)
     {
+        Long scope = access.scopedStationId("gas:gun:edit");
+        GasGun current = checkGun(scope, gun.getGunId());
+        if (!current.getStationId().equals(gun.getStationId())) return error("不允许更换枪的所属站点");
         if (!gunService.checkGunUnique(gun))
         {
             return error("修改失败，该站点下已存在枪号[" + gun.getGunNo() + "]");
@@ -141,12 +158,21 @@ public class GasGunController extends BaseController
     @ResponseBody
     public boolean checkGunUnique(GasGun gun)
     {
+        access.requireStation(gun.getStationId(), "gas:gun:list");
         return gunService.checkGunUnique(gun);
     }
 
-    private List<GasStation> activeStations()
+    private GasGun checkGun(Long scope, Long gunId)
+    {
+        GasGun gun = gunService.selectGunById(gunId);
+        GasStationAccess.check(scope, gun == null ? null : gun.getStationId());
+        return gun;
+    }
+
+    private List<GasStation> activeStations(Long scope)
     {
         GasStation query = new GasStation();
+        query.setStationId(scope);
         query.setStatus("0");
         return stationService.selectStationList(query);
     }

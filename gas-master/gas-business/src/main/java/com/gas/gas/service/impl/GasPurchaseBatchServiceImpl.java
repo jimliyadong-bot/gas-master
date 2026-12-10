@@ -104,6 +104,9 @@ public class GasPurchaseBatchServiceImpl implements IGasPurchaseBatchService
         {
             throw new ServiceException("批次已有到货入库记录，不允许变更站点或气种");
         }
+        BigDecimal paid = paymentMapper.sumPaidByBatch(batch.getBatchId());
+        if (stationChanged && paid.signum() > 0)
+            throw new ServiceException("批次已有付款登记，不允许变更站点");
         if (stationChanged)
         {
             checkStationValid(batch.getStationId());
@@ -115,7 +118,6 @@ public class GasPurchaseBatchServiceImpl implements IGasPurchaseBatchService
         {
             throw new ServiceException("批次已被他人修改，请刷新后重试");
         }
-        BigDecimal paid = paymentMapper.sumPaidByBatch(batch.getBatchId());
         String payStatus = paid.compareTo(BigDecimal.ZERO) == 0 ? "UNPAID"
                 : paid.compareTo(batch.getAmount()) >= 0 ? "PAID" : "PARTIAL";
         if (!payStatus.equals(old.getPayStatus()))
@@ -176,7 +178,10 @@ public class GasPurchaseBatchServiceImpl implements IGasPurchaseBatchService
         {
             throw new ServiceException("采购数量和采购单价必须大于0");
         }
-        return qty.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal amount = qty.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
+        if (amount.signum() <= 0 || amount.precision() > 12)
+            throw new ServiceException("采购金额须为0.01至9999999999.99元");
+        return amount;
     }
 
     private void checkStationValid(Long stationId)

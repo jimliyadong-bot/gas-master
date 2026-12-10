@@ -2,6 +2,7 @@ package com.gas.gas.service.impl;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -90,8 +91,8 @@ public class InventoryServiceImpl implements IInventoryService
         receiptMapper.insertReceipt(receipt);
         poolMapper.addTotalIn(pool.getPoolId(), receipt.getQty());
         Long source = insertLedger(pool.getPoolId(), receipt.getReceiptId(), 0L, LEDGER_IN, receipt.getQty(), null, receipt.getCreateBy());
-        accountingV2.allocateAfterSupply(pool.getPoolId(), source, safeOperator(receipt.getCreateBy()));
-        scheduleReminders(batch.getStationId(), batch.getGasType(), "补货");
+        Set<Long> touched = accountingV2.allocateAfterSupply(pool.getPoolId(), source, safeOperator(receipt.getCreateBy()));
+        scheduleReminders(batch.getStationId(), batch.getGasType(), touched, "补货");
         return receipt;
     }
 
@@ -137,8 +138,8 @@ public class InventoryServiceImpl implements IInventoryService
         accountingGate.requireActive();
         requireOrderScope(orderId, stationId, gasType);
         reservationV2.recoverInTransaction(orderId);
-        accountingV2.consume(orderId, actualQty, safeOperator(operator));
-        scheduleReminders(stationId, gasType, "核销");
+        Set<Long> touched = accountingV2.consume(orderId, actualQty, safeOperator(operator));
+        scheduleReminders(stationId, gasType, touched, "核销");
     }
 
     @Override
@@ -181,8 +182,9 @@ public class InventoryServiceImpl implements IInventoryService
         receiptMapper.addAdjusted(receiptId, qty);
         poolMapper.addAdjusted(pool.getPoolId(), qty);
         Long source = insertLedger(pool.getPoolId(), receiptId, 0L, LEDGER_ADJUST, qty, reason, operator);
-        if (qty.signum() > 0) accountingV2.allocateAfterSupply(pool.getPoolId(), source, safeOperator(operator));
-        scheduleReminders(stationId, gasType, "调整");
+        Set<Long> touched = qty.signum() > 0 ? accountingV2.allocateAfterSupply(pool.getPoolId(), source, safeOperator(operator))
+                : Set.of(receipt.getBatchId());
+        scheduleReminders(stationId, gasType, touched, "调整");
     }
 
     @Override
@@ -307,11 +309,12 @@ public class InventoryServiceImpl implements IInventoryService
     }
 
     /** 提醒在核心库存事务提交后执行，异常不得影响库存事实 */
-    private void scheduleReminders(Long stationId, String gasType, String action)
+    private void scheduleReminders(Long stationId, String gasType, Set<Long> touched, String action)
     {
+        List<Long> batchIds = List.copyOf(touched);
         if (!TransactionSynchronizationManager.isSynchronizationActive())
         {
-            runReminders(stationId, gasType, action);
+            runReminders(stationId, gasType, batchIds, action);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization()
@@ -319,16 +322,24 @@ public class InventoryServiceImpl implements IInventoryService
             @Override
             public void afterCommit()
             {
-                runReminders(stationId, gasType, action);
+                runReminders(stationId, gasType, batchIds, action);
             }
         });
     }
 
-    private void runReminders(Long stationId, String gasType, String action)
+    private void runReminders(Long stationId, String gasType, List<Long> batchIds, String action)
     {
+        for (int start = 0; start < batchIds.size(); start += IGasRemindService.BATCH_PAGE_SIZE) {
+            int end = Math.min(batchIds.size(), start + IGasRemindService.BATCH_PAGE_SIZE);
+            try {
+                remindService.onBatchRemainChanged(stationId, gasType, batchIds.subList(start, end));
+            } catch (RuntimeException failure) {
+                log.warn("{}后批次提醒检查失败 stationId={} gasType={} batchCount={} type={}",
+                        action, stationId, gasType, end - start, failure.getClass().getSimpleName());
+            }
+        }
         try
         {
-            remindService.onBatchRemainChanged(stationId, gasType);
             remindService.checkPoolAlert(stationId, gasType);
         }
         catch (Exception e)

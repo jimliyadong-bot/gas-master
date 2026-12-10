@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
@@ -156,6 +157,57 @@ class GasStationRefillUnitTest
         assertThrows(ServiceException.class, () -> service.createBatch(user,
                 new CreateBatch("valid-key", "CNG", new Date(), new BigDecimal("0.01"), new BigDecimal("0.0001"), null)));
         verifyNoInteractions(requests, purchases);
+    }
+
+    @Test void receiptChecksOnlyReturnedBatchesAfterCommitAndSplitsLongAllocations() {
+        var h = inventoryHarness("0");
+        var reminders = mock(IGasRemindService.class);
+        ReflectionTestUtils.setField(h.service, "remindService", reminders);
+        var ids = java.util.stream.LongStream.rangeClosed(1,201).boxed().toList();
+        when(h.accounting.allocateAfterSupply(71L,81L,"unit")).thenReturn(new java.util.LinkedHashSet<>(ids));
+        org.springframework.transaction.support.TransactionSynchronizationManager.initSynchronization();
+        try {
+            h.service.receive(incoming("1"));
+            verifyNoInteractions(reminders);
+            var callbacks = org.springframework.transaction.support.TransactionSynchronizationManager.getSynchronizations();
+            assertEquals(1, callbacks.size());
+            callbacks.get(0).afterCommit();
+            verify(reminders).onBatchRemainChanged(31L, "CNG", ids.subList(0,200));
+            verify(reminders).onBatchRemainChanged(31L, "CNG", ids.subList(200,201));
+            verify(reminders).checkPoolAlert(31L, "CNG");
+            verifyNoMoreInteractions(reminders);
+        } finally {
+            org.springframework.transaction.support.TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    @Test void failedReminderPageDoesNotSuppressOtherTouchedBatchesOrPoolAlert() {
+        var h = inventoryHarness("0");
+        var reminders = mock(IGasRemindService.class);
+        ReflectionTestUtils.setField(h.service, "remindService", reminders);
+        var ids = java.util.stream.LongStream.rangeClosed(1,201).boxed().toList();
+        when(h.accounting.allocateAfterSupply(71L,81L,"unit")).thenReturn(new java.util.LinkedHashSet<>(ids));
+        doThrow(new IllegalStateException("fixture")).when(reminders).onBatchRemainChanged(31L,"CNG",ids.subList(0,200));
+        h.service.receive(incoming("1"));
+        verify(reminders).onBatchRemainChanged(31L,"CNG",List.of(201L));
+        verify(reminders).checkPoolAlert(31L,"CNG");
+    }
+
+    @Test void negativeAdjustmentTargetsOnlyItsReceiptBatch() {
+        var h = inventoryHarness("0");
+        var reminders = mock(IGasRemindService.class);
+        ReflectionTestUtils.setField(h.service, "remindService", reminders);
+        var pool = new GasInventoryPool();
+        pool.setPoolId(71L); pool.setTotalIn(BigDecimal.TEN); pool.setConsumed(BigDecimal.ZERO);
+        pool.setReserved(BigDecimal.ZERO); pool.setAdjusted(BigDecimal.ZERO);
+        when(h.poolMapper.selectPoolForUpdate(31L,"CNG")).thenReturn(pool);
+        var receipt = incoming("3");
+        receipt.setStationId(31L); receipt.setGasType("CNG"); receipt.setRemain(BigDecimal.TEN);
+        when(h.receiptMapper.selectReceiptByIdForUpdate(61L)).thenReturn(receipt);
+        h.service.adjust(31L,"CNG",61L,BigDecimal.ONE.negate(),"盘点","unit");
+        verify(reminders).onBatchRemainChanged(31L,"CNG",List.of(51L));
+        verify(reminders).checkPoolAlert(31L,"CNG");
+        verifyNoInteractions(h.accounting);
     }
 
     @Test void sharedReceiveAllowsExactlyRemainingQuota()

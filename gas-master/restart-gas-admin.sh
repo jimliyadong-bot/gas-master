@@ -39,7 +39,7 @@ case "$bind_address" in
             END { exit !found }' || die "SERVER_ADDRESS 应填写本机网卡上的 IPv4，可用 ip -4 addr show 查看。"
         ;;
 esac
-probe_url="http://$probe_host:9090/login"
+probe_url="http://$probe_host:9090/internal/h5-ready"
 [[ -r gas-admin.jar && -f gas-admin.jar ]] || die "找不到 $app_dir/gas-admin.jar"
 jar=$(readlink -f -- gas-admin.jar)
 [[ -x $java ]] || die "找不到 $java"
@@ -116,7 +116,7 @@ nohup setsid systemd-cat -t gas-admin "$java" -jar "$jar" \
     </dev/null >/dev/null 2>&1 9>&- &
 pid=$!
 printf '%s\n' "$pid" > "$pid_file"
-printf '正在启动 gas-admin（PID %s），等待登录页响应…\n' "$pid"
+printf '正在启动 gas-admin（PID %s），等待 H5 业务就绪…\n' "$pid"
 if (( follow_logs )); then
     printf '显示 %s 最近 20 行并实时跟踪；Ctrl+C 退出查看，服务继续运行。\n' "$log_file"
     tail -n 20 -F --pid="$pid" -- "$log_file" 9>&- &
@@ -136,8 +136,8 @@ while (( SECONDS < deadline )); do
     if matches_jar "$pid"; then
         sockets=$(listeners)
         if [[ $sockets == *"pid=$pid,"* ]] && \
-                [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 2 "$probe_url") == 200 ]]; then
-            printf 'gas-admin 已启动（PID %s，监听 %s:9090，登录页 HTTP 200）。\n日志：%s\n' "$pid" "$bind_address" "$log_file"
+                [[ $(curl --noproxy '*' -s -o /dev/null -w '%{http_code}' --max-time 2 "$probe_url") == 204 ]]; then
+            printf 'gas-admin 已启动（PID %s，监听 %s:9090，业务就绪 HTTP 204）。\n日志：%s\n' "$pid" "$bind_address" "$log_file"
             exec 9>&-
             if (( follow_logs )); then wait "$log_pid"; trap - EXIT; fi
             exit 0
@@ -145,4 +145,4 @@ while (( SECONDS < deadline )); do
     fi
     sleep 1
 done
-die "120 秒内登录页未就绪。请检查 PID $pid 和 $log_file。"
+die "120 秒内H5 业务未就绪。请检查 PID $pid 和 $log_file。"

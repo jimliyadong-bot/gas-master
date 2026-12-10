@@ -1,7 +1,8 @@
 package com.gas.framework.web.service;
 
 import java.util.Set;
-import org.apache.commons.lang3.ArrayUtils;
+import java.util.List;
+import com.gas.common.exception.ServiceException;
 import org.springframework.stereotype.Service;
 import com.gas.common.constant.Constants;
 import com.gas.common.utils.CacheUtils;
@@ -14,6 +15,13 @@ import com.gas.common.utils.CacheUtils;
 @Service
 public class CacheService
 {
+    private static final List<String> VISIBLE = List.of(Constants.SYS_DICT_CACHE);
+
+    private void requireVisible(String name)
+    {
+        if (name == null || !VISIBLE.contains(name)) throw new ServiceException("缓存组不可管理");
+    }
+
     /**
      * 获取所有缓存名称
      * 
@@ -21,8 +29,7 @@ public class CacheService
      */
     public String[] getCacheNames()
     {
-        String[] cacheNames = CacheUtils.getCacheNames();
-        return ArrayUtils.removeElement(cacheNames, Constants.SYS_AUTH_CACHE);
+        return VISIBLE.toArray(String[]::new);
     }
 
     /**
@@ -33,6 +40,7 @@ public class CacheService
      */
     public Set<String> getCacheKeys(String cacheName)
     {
+        requireVisible(cacheName);
         return CacheUtils.getCacheKeys(cacheName);
     }
 
@@ -45,6 +53,7 @@ public class CacheService
      */
     public Object getCacheValue(String cacheName, String cacheKey)
     {
+        requireVisible(cacheName);
         return CacheUtils.get(cacheName, cacheKey);
     }
 
@@ -55,6 +64,7 @@ public class CacheService
      */
     public void clearCacheName(String cacheName)
     {
+        requireVisible(cacheName);
         CacheUtils.removeAll(cacheName);
     }
 
@@ -66,6 +76,7 @@ public class CacheService
      */
     public void clearCacheKey(String cacheName, String cacheKey)
     {
+        requireVisible(cacheName);
         CacheUtils.remove(cacheName, cacheKey);
     }
 

@@ -2,6 +2,8 @@ import axios from 'axios'
 import { showDialog, showToast } from 'vant'
 import router from '../router'
 
+// Re-arm automatic OAuth only after the same authenticated endpoint has recovered.
+const automaticAuthKey = 'gas-h5-pending-automatic-authorization'
 const request = axios.create({
   baseURL: '/',
   timeout: 15000
@@ -34,7 +36,13 @@ request.interceptors.response.use(
       error.code = 'INVALID_H5_RESPONSE'
       throw error
     }
-    if (body.code === 0) return body
+    if (body.code === 0) {
+      try {
+        if (response.config.h5RequestedToken && sessionStorage.getItem(automaticAuthKey) === response.config.url)
+          sessionStorage.removeItem(automaticAuthKey)
+      } catch { /* The user can still retry explicitly without session storage. */ }
+      return body
+    }
 
     const error = new Error(body.msg || '操作失败')
     showToast(error.message)
@@ -51,8 +59,17 @@ request.interceptors.response.use(
     if (error.response && error.response.status === 401) {
       // 登录失效：清凭证后重新授权，回来时还能到当前页
       if (error.config?.h5RequestedToken !== localStorage.getItem('h5_token')) return Promise.reject(error)
+      if (error.config?.url === '/api/h5/wx/exchange') return Promise.reject(error)
       localStorage.removeItem('h5_token')
-      goAuth(router.currentRoute.value.fullPath)
+      const target = router.currentRoute.value.matched.length
+        ? router.currentRoute.value.fullPath : window.location.pathname + window.location.search
+      let automatic = false
+      try {
+        automatic = !sessionStorage.getItem(automaticAuthKey)
+        if (automatic) sessionStorage.setItem(automaticAuthKey, error.config.url)
+      } catch { /* Explicit retry also works when session storage is unavailable. */ }
+      if (automatic) goAuth(target)
+      else window.location.replace(router.resolve({ name: 'oauthError', query: { target } }).href)
       return Promise.reject(error)
     }
     const msg = (error.response && error.response.data && error.response.data.msg) || '网络异常，请稍后重试'

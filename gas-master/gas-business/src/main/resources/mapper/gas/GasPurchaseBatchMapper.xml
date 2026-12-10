@@ -82,7 +82,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND b.purchase_date &gt;= #{params.beginDate}
 			</if>
 			<if test="params.endDate != null and params.endDate != ''">
-				AND b.purchase_date &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)
+				AND b.purchase_date &lt;= #{params.endDate}
 			</if>
 		</where>
 		order by b.purchase_date desc, b.batch_id desc

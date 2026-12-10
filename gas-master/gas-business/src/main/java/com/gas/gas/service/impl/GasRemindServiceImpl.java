@@ -6,26 +6,21 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.Date;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import com.gas.common.utils.StringUtils;
 import com.gas.gas.domain.GasBuyer;
 import com.gas.gas.domain.GasInventoryPool;
-import com.gas.gas.domain.GasPurchaseBatch;
-import com.gas.gas.domain.GasPurchaseReceipt;
 import com.gas.gas.domain.GasRemind;
 import com.gas.gas.mapper.GasBuyerMapper;
 import com.gas.gas.mapper.GasInventoryPoolMapper;
-import com.gas.gas.mapper.GasPurchaseBatchMapper;
-import com.gas.gas.mapper.GasPurchaseReceiptMapper;
 import com.gas.gas.mapper.GasRemindMapper;
 import com.gas.gas.service.IGasConfigService;
 import com.gas.gas.service.IGasRemindService;
@@ -49,19 +44,8 @@ public class GasRemindServiceImpl implements IGasRemindService
     public static final String TYPE_BATCH_UNINVOICED = "BATCH_UNINVOICED";
     public static final String TYPE_STOCK_ALERT = "STOCK_ALERT";
 
-    /** 开票提醒默认参数（采购商未配置时） */
-    private static final BigDecimal DEFAULT_RATIO = new BigDecimal("20");
-    private static final int DEFAULT_DAYS = 7;
-    private static final int DEFAULT_MAX = 3;
-
     @Autowired
     private GasRemindMapper remindMapper;
-
-    @Autowired
-    private GasPurchaseReceiptMapper receiptMapper;
-
-    @Autowired
-    private GasPurchaseBatchMapper batchMapper;
 
     @Autowired
     private GasBuyerMapper buyerMapper;
@@ -79,61 +63,37 @@ public class GasRemindServiceImpl implements IGasRemindService
     private TransactionTemplate transactionTemplate;
 
     @Override
-    @Transactional
-    public void onBatchRemainChanged(Long stationId, String gasType)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void onBatchRemainChanged(Long stationId, String gasType, List<Long> batchIds)
     {
-        GasPurchaseReceipt query = new GasPurchaseReceipt();
-        query.setStationId(stationId);
-        query.setGasType(gasType);
-        // 同一批次可能有多条到货记录，按批次去重后逐批检查
-        Map<Long, GasPurchaseReceipt> byBatch = new LinkedHashMap<>();
-        for (GasPurchaseReceipt receipt : receiptMapper.selectReceiptList(query))
-        {
-            byBatch.putIfAbsent(receipt.getBatchId(), receipt);
+        if (stationId == null || gasType == null || batchIds.size() > BATCH_PAGE_SIZE)
+            throw new IllegalArgumentException("Invalid batch reminder scope");
+        if (!batchIds.isEmpty()) remindMapper.selectBatchBalances(stationId, gasType, batchIds).forEach(this::evaluateBalance);
+    }
+
+    private void evaluateBalance(GasRemindMapper.BatchBalance batch)
+    {
+        if (batch.remaining().signum() <= 0) {
+            if (!batch.emptyRecorded()) {
+                insertRemind(TYPE_BATCH_EMPTY, batch.buyerId(), batch.stationId(), batch.batchId(), 0L, 1,
+                        String.format("批次[%s]气量已用完，请及时安排开票", batch.batchNo()));
+            }
+            return;
         }
-        for (GasPurchaseReceipt receipt : byBatch.values())
-        {
-            BigDecimal remain = receiptMapper.sumBatchRemain(receipt.getBatchId());
-            if (remain.compareTo(BigDecimal.ZERO) <= 0)
-            {
-                // 已用完（1 次）
-                if (remindMapper.countByType(TYPE_BATCH_EMPTY, receipt.getBatchId(), 0L) == 0)
-                {
-                    insertRemind(TYPE_BATCH_EMPTY, receipt.getBuyerId(), receipt.getStationId(),
-                            receipt.getBatchId(), 0L, 1,
-                            String.format("批次[%s]气量已用完，请及时安排开票", receipt.getBatchNo()));
-                }
-                continue;
-            }
-            GasPurchaseBatch batch = batchMapper.selectBatchById(receipt.getBatchId());
-            if (StringUtils.isNull(batch))
-            {
-                continue;
-            }
-            BigDecimal ratio = remindRatio(batch.getBuyerId());
-            BigDecimal threshold = batch.getQty().multiply(ratio).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-            if (remain.compareTo(threshold) <= 0
-                    && remindMapper.countByType(TYPE_BATCH_NEAR_EMPTY, receipt.getBatchId(), 0L) == 0)
-            {
-                insertRemind(TYPE_BATCH_NEAR_EMPTY, receipt.getBuyerId(), receipt.getStationId(),
-                        receipt.getBatchId(), 0L, 1,
-                        String.format("批次[%s]剩余 %s（不足采购量的%s%%），请及时安排开票",
-                                receipt.getBatchNo(), remain, ratio.stripTrailingZeros().toPlainString()));
-            }
+        BigDecimal threshold = batch.quantity().multiply(batch.ratio()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        if (!batch.nearRecorded() && batch.remaining().compareTo(threshold) <= 0) {
+            insertRemind(TYPE_BATCH_NEAR_EMPTY, batch.buyerId(), batch.stationId(), batch.batchId(), 0L, 1,
+                    String.format("批次[%s]剩余 %s（不足采购量的%s%%），请及时安排开票",
+                            batch.batchNo(), batch.remaining(), batch.ratio().stripTrailingZeros().toPlainString()));
         }
     }
 
     @Override
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void checkPoolAlert(Long stationId, String gasType)
     {
-        GasInventoryPool query = new GasInventoryPool();
-        query.setStationId(stationId);
-        query.setGasType(gasType);
-        for (GasInventoryPool pool : poolMapper.selectPoolList(query))
-        {
-            checkSinglePool(pool);
-        }
+        GasInventoryPool pool = poolMapper.selectAlertForUpdate(stationId, gasType);
+        if (pool != null) checkSinglePool(pool);
     }
 
     private void checkSinglePool(GasInventoryPool pool)
@@ -164,49 +124,54 @@ public class GasRemindServiceImpl implements IGasRemindService
     @Override
     public void scanDaily()
     {
-        // 生成阶段：单事务快速提交，避免与外部 IO 混在同一长事务
-        transactionTemplate.executeWithoutResult(status -> generateDailyReminds());
+        long poolCursor = 0;
+        while (true) {
+            long after = poolCursor;
+            List<GasInventoryPool> page = transactionTemplate.execute(status -> {
+                var pools = poolMapper.selectAlertPage(after);
+                pools.forEach(this::checkSinglePool);
+                return pools;
+            });
+            if (page.isEmpty()) break;
+            poolCursor = page.get(page.size() - 1).getPoolId();
+        }
 
-        // 发送阶段：逐条独立提交，单条失败不影响其余
-        for (GasRemind remind : remindMapper.selectPendingList())
-        {
-            sendSingle(remind);
+        long batchCursor = 0;
+        while (true) {
+            long after = batchCursor;
+            List<GasRemindMapper.InvoiceCandidate> page = transactionTemplate.execute(status -> {
+                var candidates = remindMapper.selectInvoicePage(after);
+                candidates.forEach(this::checkInvoice);
+                return candidates;
+            });
+            if (page.isEmpty()) break;
+            batchCursor = page.get(page.size() - 1).batchId();
+        }
+
+        if (!smsSender.remindersEnabled()) return;
+        long sendCursor = 0;
+        while (true) {
+            var pending = remindMapper.selectPendingPage(sendCursor);
+            if (pending.isEmpty()) break;
+            pending.forEach(this::sendSingle);
+            sendCursor = pending.get(pending.size() - 1).getRemindId();
         }
     }
 
-    /** 每日生成：全站库存预警补查 + 用完未开票周期提醒 */
-    private void generateDailyReminds()
+    private void checkInvoice(GasRemindMapper.InvoiceCandidate candidate)
     {
-        // 1. 全站库存预警补查
-        for (GasInventoryPool pool : poolMapper.selectPoolList(new GasInventoryPool()))
-        {
-            checkSinglePool(pool);
+        // The daily invoice page already has the balance. Recover missed alerts only for actual receipts.
+        if (candidate.hasReceipts()) {
+            evaluateBalance(new GasRemindMapper.BatchBalance(candidate.batchId(), candidate.batchNo(), candidate.stationId(),
+                    candidate.buyerId(), candidate.quantity(), candidate.remaining(), candidate.ratio(),
+                    candidate.emptyAt() != null, candidate.nearRecorded()));
         }
-
-        // 2. 用完未开票：第 n 次提醒在用完后满 n*days 天，最多 max 次
-        GasPurchaseBatch query = new GasPurchaseBatch();
-        query.setInvoiceStatus("UNINVOICED");
-        for (GasPurchaseBatch batch : batchMapper.selectBatchList(query))
-        {
-            if (receiptMapper.sumBatchRemain(batch.getBatchId()).compareTo(BigDecimal.ZERO) != 0)
-            {
-                continue;
-            }
-            Date emptyAt = findEmptyRemindTime(batch.getBatchId());
-            if (StringUtils.isNull(emptyAt))
-            {
-                continue;
-            }
-            int days = remindDays(batch.getBuyerId());
-            int max = remindMax(batch.getBuyerId());
-            long elapsed = Duration.between(emptyAt.toInstant(), new Date().toInstant()).toDays();
-            int nextSeq = remindMapper.countByType(TYPE_BATCH_UNINVOICED, batch.getBatchId(), 0L) + 1;
-            if (nextSeq <= max && elapsed >= (long) nextSeq * days)
-            {
-                insertRemind(TYPE_BATCH_UNINVOICED, batch.getBuyerId(), batch.getStationId(),
-                        batch.getBatchId(), 0L, nextSeq,
-                        String.format("批次[%s]已用完 %d 天仍未开票，请及时处理", batch.getBatchNo(), elapsed));
-            }
+        if (candidate.emptyAt() == null || candidate.remaining().signum() != 0) return;
+        long elapsed = Duration.between(candidate.emptyAt().toInstant(), java.time.Instant.now()).toDays();
+        if (candidate.nextSeq() <= candidate.maxCount() && elapsed >= (long) candidate.nextSeq() * candidate.days()) {
+            insertRemind(TYPE_BATCH_UNINVOICED, candidate.buyerId(), candidate.stationId(),
+                    candidate.batchId(), 0L, candidate.nextSeq(),
+                    String.format("批次[%s]已用完 %d 天仍未开票，请及时处理", candidate.batchNo(), elapsed));
         }
     }
 
@@ -238,37 +203,6 @@ public class GasRemindServiceImpl implements IGasRemindService
     public List<GasRemind> selectRemindList(GasRemind remind)
     {
         return remindMapper.selectRemindList(remind);
-    }
-
-    /** 查批次"已用完"提醒的触发时间，作为用完时间 */
-    private Date findEmptyRemindTime(Long batchId)
-    {
-        GasRemind query = new GasRemind();
-        query.setRemindType(TYPE_BATCH_EMPTY);
-        query.setBatchId(batchId);
-        List<GasRemind> list = remindMapper.selectRemindList(query);
-        return list.isEmpty() ? null : list.get(0).getCreateTime();
-    }
-
-    private BigDecimal remindRatio(Long buyerId)
-    {
-        GasBuyer buyer = buyerMapper.selectBuyerById(buyerId);
-        return (StringUtils.isNotNull(buyer) && StringUtils.isNotNull(buyer.getInvoiceRemindRatio()))
-                ? buyer.getInvoiceRemindRatio() : DEFAULT_RATIO;
-    }
-
-    private int remindDays(Long buyerId)
-    {
-        GasBuyer buyer = buyerMapper.selectBuyerById(buyerId);
-        return (StringUtils.isNotNull(buyer) && StringUtils.isNotNull(buyer.getInvoiceRemindDays()))
-                ? buyer.getInvoiceRemindDays() : DEFAULT_DAYS;
-    }
-
-    private int remindMax(Long buyerId)
-    {
-        GasBuyer buyer = buyerMapper.selectBuyerById(buyerId);
-        return (StringUtils.isNotNull(buyer) && StringUtils.isNotNull(buyer.getInvoiceRemindMax()))
-                ? buyer.getInvoiceRemindMax() : DEFAULT_MAX;
     }
 
     private void insertRemind(String type, Long buyerId, Long stationId, Long batchId, Long poolId, int seq, String content)

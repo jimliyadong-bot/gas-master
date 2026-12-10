@@ -20,6 +20,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 	<select id="selectConfigList" parameterType="GasConfig" resultMap="GasConfigResult">
 		<include refid="selectConfigVo"/>
 		<where>
+            lower(trim(config_key)) not in ('h5.jwt.secret', 'wx.secret')
 			<if test="configKey != null and configKey != ''">
 				AND config_key like concat('%', #{configKey}, '%')
 			</if>
@@ -59,11 +60,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 			<if test="updateBy != null and updateBy != ''">update_by = #{updateBy},</if>
 			update_time = sysdate()
 		</set>
-		where config_key = #{configKey}
+		where config_key = #{configKey} and lower(trim(config_key)) not in ('h5.jwt.secret', 'wx.secret')
 	</update>
 
 	<delete id="deleteConfigByIds" parameterType="String">
-		delete from gas_config where config_key in
+		delete from gas_config where lower(trim(config_key)) not in ('h5.jwt.secret', 'wx.secret') and config_key in
 		<foreach collection="array" item="configKey" open="(" separator="," close=")">
 			#{configKey}
 		</foreach>

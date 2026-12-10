@@ -36,6 +36,13 @@ public class SysUserOnlineServiceImpl implements ISysUserOnlineService
     }
 
     @Override
+    public List<SysUserOnline> selectOnlineByManagementIds(List<String> managementIds)
+    {
+        if (managementIds == null || managementIds.isEmpty()) return List.of();
+        return userOnlineDao.selectOnlineByManagementIds(managementIds);
+    }
+
+    @Override
     public SysUserOnline selectOnlineByIdForUpdate(String sessionId)
     {
         return userOnlineDao.selectOnlineByIdForUpdate(sessionId);

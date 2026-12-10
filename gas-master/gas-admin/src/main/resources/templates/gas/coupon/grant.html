@@ -11,10 +11,12 @@
     <div class="form-group"><div class="col-sm-offset-3 col-sm-8"><span class="help-block">同一会员可多次发放，受模板总量限制；操作记录不保存手机号明文。</span></div></div>
 </form>
 </div><th:block th:include="include :: footer" />
-<script>
+<script th:src="@{/ruoyi/js/admin-write.js}"></script>
+<script th:inline="javascript">
 var prefix = ctx + 'gas/coupon';
+const submitCommand = bindAdminWrite(document.getElementById("form-coupon-grant"), prefix + "/grant", [[${@permission.getPrincipalProperty('userId').toString()}]]);
 function submitHandler() {
     if (!$('#phone').val().trim() && !$('#memberId').val()) { $.modal.alertWarning('请填写会员手机号或会员ID'); return; }
-    if ($.validate.form()) $.operate.save(prefix + '/grant', $('#form-coupon-grant').serialize());
+    if ($.validate.form()) submitCommand();
 }
 </script></body></html>

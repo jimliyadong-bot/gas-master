@@ -17,6 +17,8 @@ public class PayGatewayRouter
     @Autowired(required = false)
     private IPayGateway lakalaPayGateway;
 
+    public boolean available() { return lakalaPayGateway != null; }
+
     /** Stable configuration of this application instance, captured with each new payment. */
     public String mode() { return "REAL"; }
 

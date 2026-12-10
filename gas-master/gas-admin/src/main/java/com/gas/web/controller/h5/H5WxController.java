@@ -4,7 +4,6 @@ import java.net.URI;
 import java.net.URL;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -53,18 +52,16 @@ public class H5WxController extends BaseController
     @Autowired
     private IGasConfigService configService;
 
-    private final Map<String, ExpiringValue> oauthStates = new ConcurrentHashMap<>();
-    private final Map<String, ExpiringValue> loginCodes = new ConcurrentHashMap<>();
+    @Autowired private H5OAuthStore tickets;
 
     @GetMapping("/authorize")
     public String authorize(@RequestParam("redirect") String redirect, HttpServletRequest request, HttpServletResponse response)
     {
         protectResponse(response);
-        removeExpired();
         String state = randomCode();
         String proof = randomCode();
         String target = wxApiService.buildAuthorizeUrl(callbackUrl.toExternalForm(), state);
-        oauthStates.put(state, new ExpiringValue(sanitizeRedirect(redirect), proof, STATE_TTL_MILLIS));
+        tickets.save("state", state, proof, sanitizeRedirect(redirect), STATE_TTL_MILLIS);
         setProofCookie(request, response, state, proof, STATE_TTL_MILLIS);
         return "redirect:" + target;
     }
@@ -74,25 +71,29 @@ public class H5WxController extends BaseController
             HttpServletRequest request, HttpServletResponse response)
     {
         protectResponse(response);
-        ExpiringValue authorization = consumeValue(oauthStates, state, request);
-        if (authorization == null)
+        String proof = proofCookie(state, request);
+        String redirect = tickets.consume("state", state, proof);
+        if (redirect == null)
         {
             return "redirect:/index?oauth_error=invalid_state";
         }
         setProofCookie(request, response, state, "", 0);
-        H5User user = authService.loginByCode(code);
-        String loginCode = issueLoginCode(user, authorization.browserProof);
-        setProofCookie(request, response, loginCode, authorization.browserProof, LOGIN_CODE_TTL_MILLIS);
-        String redirect = authorization.value;
+        H5User user;
+        try {
+            user = authService.loginByCode(code);
+        } catch (com.gas.common.exception.ServiceException unavailable) {
+            return "redirect:/oauth-error?target=" + java.net.URLEncoder.encode(redirect, java.nio.charset.StandardCharsets.UTF_8);
+        }
+        String loginCode = issueLoginCode(user, proof);
+        setProofCookie(request, response, loginCode, proof, LOGIN_CODE_TTL_MILLIS);
         String separator = redirect.contains("?") ? "&" : "?";
         return "redirect:" + redirect + separator + "h5_code=" + loginCode;
     }
 
     String issueLoginCode(H5User authenticatedUser, String browserProof)
     {
-        removeExpired();
         String loginCode = randomCode();
-        loginCodes.put(loginCode, new ExpiringValue(tokenService.issue(authenticatedUser), browserProof, LOGIN_CODE_TTL_MILLIS));
+        tickets.save("login", loginCode, browserProof, tokenService.issue(authenticatedUser), LOGIN_CODE_TTL_MILLIS);
         return loginCode;
     }
 
@@ -101,10 +102,10 @@ public class H5WxController extends BaseController
     public AjaxResult exchange(@RequestParam("code") String code, HttpServletRequest request, HttpServletResponse response)
     {
         protectResponse(response);
-        ExpiringValue login = consumeValue(loginCodes, code, request);
+        String login = tickets.consume("login", code, proofCookie(code, request));
         if (login == null) return error("登录码无效或已过期，请重新授权");
         setProofCookie(request, response, code, "", 0);
-        return AjaxResult.success("兑换成功", login.value);
+        return AjaxResult.success("兑换成功", login);
     }
 
     private static void protectResponse(HttpServletResponse response)
@@ -138,36 +139,12 @@ public class H5WxController extends BaseController
         return UUID.randomUUID().toString().replace("-", "");
     }
 
-    private ExpiringValue consumeValue(Map<String, ExpiringValue> store, String code, HttpServletRequest request)
+    private String proofCookie(String code, HttpServletRequest request)
     {
-        if (StringUtils.isEmpty(code)) return null;
-        ExpiringValue value = store.get(code);
-        if (value == null) return null;
-        if (value.expireAt <= System.currentTimeMillis())
-        {
-            store.remove(code, value);
-            return null;
-        }
-        Cookie[] cookies = request.getCookies();
-        if (cookies != null)
-        {
-            String name = "gas_wx_" + code;
-            for (Cookie cookie : cookies)
-            {
-                if (name.equals(cookie.getName()) && value.browserProof.equals(cookie.getValue()))
-                {
-                    return store.remove(code, value) ? value : null;
-                }
-            }
-        }
+        if (code == null || !code.matches("[0-9a-f]{32}") || request.getCookies() == null) return null;
+        for (Cookie cookie : request.getCookies())
+            if (("gas_wx_" + code).equals(cookie.getName())) return cookie.getValue();
         return null;
-    }
-
-    private void removeExpired()
-    {
-        long now = System.currentTimeMillis();
-        oauthStates.values().removeIf(value -> value.expireAt < now);
-        loginCodes.values().removeIf(value -> value.expireAt < now);
     }
 
     /** 只放行站内相对路径，或与配置 base 完全同源且路径位于 base 下的地址 */
@@ -228,17 +205,4 @@ public class H5WxController extends BaseController
         return left != null && right != null && left.equalsIgnoreCase(right);
     }
 
-    private static final class ExpiringValue
-    {
-        private final String value;
-        private final String browserProof;
-        private final long expireAt;
-
-        private ExpiringValue(String value, String browserProof, long ttlMillis)
-        {
-            this.value = value;
-            this.browserProof = browserProof;
-            this.expireAt = System.currentTimeMillis() + ttlMillis;
-        }
-    }
 }

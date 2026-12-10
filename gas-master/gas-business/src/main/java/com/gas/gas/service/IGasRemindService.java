@@ -14,7 +14,9 @@ import com.gas.gas.domain.GasRemind;
 public interface IGasRemindService
 {
     /** 批次余量变化检查：即将用完（≤采购量×比例）/ 已用完，各提醒 1 次 */
-    void onBatchRemainChanged(Long stationId, String gasType);
+    void onBatchRemainChanged(Long stationId, String gasType, List<Long> batchIds);
+
+    int BATCH_PAGE_SIZE = 200;
 
     /** 库存池预警检查：可用量 ≤ 预警值触发一次，回升后重新武装 */
     void checkPoolAlert(Long stationId, String gasType);

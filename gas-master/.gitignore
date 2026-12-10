@@ -108,7 +108,7 @@ Desktop.ini
 *.pdf
 docs/
 doc/
-
+deploy/
 # Python test scripts (other Python source files remain eligible)
 test_*.py
 *_test.py

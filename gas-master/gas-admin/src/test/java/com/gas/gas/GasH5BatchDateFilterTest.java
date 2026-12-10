@@ -95,7 +95,7 @@ class GasH5BatchDateFilterTest {
         var statement = configuration.getMappedStatement(GasPurchaseBatchMapper.class.getName() + ".selectBatchList");
         var bound = statement.getBoundSql(query); String sql = bound.getSql().replaceAll("\\s+", " ");
         assertTrue(sql.contains("b.station_id = ?")); assertTrue(sql.contains("b.purchase_date >= ?"));
-        assertTrue(sql.contains("b.purchase_date < DATE_ADD(?, INTERVAL 1 DAY)"));
+        assertTrue(sql.contains("b.purchase_date <= ?"));
         assertFalse(sql.contains("2026-12-09"));
         assertEquals(List.of("stationId", "params.beginDate", "params.endDate"),
                 bound.getParameterMappings().stream().map(p -> p.getProperty()).toList());

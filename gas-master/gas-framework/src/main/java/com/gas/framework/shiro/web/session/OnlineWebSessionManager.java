@@ -139,7 +139,7 @@ public class OnlineWebSessionManager extends DefaultWebSessionManager
                 if (log.isDebugEnabled())
                 {
                     boolean expired = (e instanceof ExpiredSessionException);
-                    String msg = "Invalidated session with id [" + userOnline.getSessionId() + "]"
+                    String msg = "Invalidated session"
                             + (expired ? " (expired)" : " (stopped)");
                     log.debug(msg);
                 }
@@ -152,15 +152,15 @@ public class OnlineWebSessionManager extends DefaultWebSessionManager
                 catch (RuntimeException cleanupFailure)
                 {
                     // Queue cleanup must not stop invalid-session deletion or the remaining candidates.
-                    log.error("Failed to remove invalid session {} from the user session queue.",
-                            userOnline.getSessionId(), cleanupFailure);
+                    log.error("Failed to remove invalid session from the user session queue ({})",
+                            cleanupFailure.getClass().getSimpleName());
                 }
             }
             catch (RuntimeException validationFailure)
             {
                 // A cache/DB failure is not evidence of expiry. Leave this candidate for a later scan.
-                log.error("Failed to validate session {}; keeping it for a later validation attempt.",
-                        userOnline.getSessionId(), validationFailure);
+                log.error("Failed to validate session; keeping it for a later attempt ({})",
+                        validationFailure.getClass().getSimpleName());
             }
 
         }

@@ -76,10 +76,11 @@ class LocalPhoneLoginTest {
         assertEquals("STAFF", user.getRole());
         assertEquals(4L, user.getStationId());
         var controller = new H5WxController();
+        new OAuthTicketFixture(controller);
         var tokens = mock(H5TokenService.class);
         ReflectionTestUtils.setField(controller, "tokenService", tokens);
         when(tokens.issue(user)).thenReturn("fixture-token");
-        String proof = java.util.UUID.randomUUID().toString();
+        String proof = java.util.UUID.randomUUID().toString().replace("-", "");
         String code = controller.issueLoginCode(user, proof);
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.setCookies(new jakarta.servlet.http.Cookie("gas_wx_" + code, proof));

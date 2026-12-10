@@ -37,7 +37,9 @@ public class GasOrderTask
 
     public void closeExpired()
     {
-        recoverReservations();
+        boolean failed = false;
+        try { recoverReservations(); }
+        catch (RuntimeException e) { failed = true; }
         try
         {
             int closed = orderService.closeExpiredOrders();
@@ -45,6 +47,7 @@ public class GasOrderTask
         }
         catch (Exception e)
         {
+            failed = true;
             log.error("订单超时关单失败", e);
         }
         try
@@ -54,6 +57,7 @@ public class GasOrderTask
         }
         catch (Exception e)
         {
+            failed = true;
             log.error("优惠券过期处理失败", e);
         }
         try
@@ -62,8 +66,10 @@ public class GasOrderTask
         }
         catch (Exception e)
         {
+            failed = true;
             log.error("动态码清理失败", e);
         }
+        if (failed) throw new IllegalStateException("订单维护任务部分失败，请检查分项日志");
     }
 
     /** Reuses the existing Quartz entry; no new sys_job/activation records are installed implicitly. */
@@ -74,6 +80,7 @@ public class GasOrderTask
             if (recovered > 0) log.info("库存预占任务恢复：{} 单", recovered);
         } catch (Exception e) {
             log.warn("库存预占任务扫描暂不可用，持久任务保留");
+            throw new IllegalStateException("库存预占任务扫描暂不可用", e);
         }
     }
 }

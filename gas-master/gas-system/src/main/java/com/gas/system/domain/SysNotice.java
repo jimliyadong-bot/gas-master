@@ -69,9 +69,13 @@ public class SysNotice extends BaseEntity
         return noticeType;
     }
 
+    private static final org.jsoup.safety.Safelist NOTICE_HTML = org.jsoup.safety.Safelist.basicWithImages()
+            .addTags("div", "span", "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "td", "th")
+            .preserveRelativeLinks(true);
+
     public void setNoticeContent(String noticeContent)
     {
-        this.noticeContent = noticeContent;
+        this.noticeContent = noticeContent == null ? null : org.jsoup.Jsoup.clean(noticeContent, "https://notice.invalid/", NOTICE_HTML);
     }
 
     public String getNoticeContent()

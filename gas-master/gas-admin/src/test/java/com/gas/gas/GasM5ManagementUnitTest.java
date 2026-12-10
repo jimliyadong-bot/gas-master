@@ -27,6 +27,17 @@ class GasM5ManagementUnitTest {
     @AfterEach void clear(){ThreadContext.unbindSubject();com.github.pagehelper.PageHelper.clearPage();}
     private SysRole role(long id,String scope,String...perms){var r=new SysRole();r.setRoleId(id);r.setStatus("0");r.setDelFlag("0");r.setDataScope(scope);when(menus.selectPermsByRoleId(id)).thenReturn(Set.of(perms));return r;}
     private void assigned(SysRole...items){when(roles.selectRolesByUserId(20L)).thenReturn(List.of(items));}
+    @Test void masterDataOperationsUseTheScopeOfTheirOwnGrant() {
+        assigned(role(1, "3", "gas:gun:edit", "gas:price:add", "gas:station:edit"), role(2, "1", "gas:station:list"));
+        access.requireStation(40L, "gas:gun:edit");
+        assertThrows(ServiceException.class, () -> access.requireStation(41L, "gas:gun:edit"));
+        assertThrows(ServiceException.class, () -> access.requireStation(41L, "gas:price:add"));
+        assertThrows(ServiceException.class, () -> access.requireGlobal("gas:station:edit"));
+        access.requireGlobal("gas:station:list");
+        assertFalse(access.allowsGlobal("gas:station:edit"));
+        assertFalse(access.allowsGlobal("gas:station:remove"));
+        assertTrue(access.allowsGlobal("gas:station:list"));
+    }
     @Test void anonymousIsNeverUnrestricted(){when(subject.isAuthenticated()).thenReturn(false);assertThrows(ServiceException.class,()->access.scopedStationId("gas:batch:list"));verifyNoInteractions(users,roles,menus);}
     @Test void disabledOrDeletedAccountIsRejected(){user.setStatus("1");assertThrows(ServiceException.class,()->access.scopedStationId("gas:inventory:list"));user.setStatus("0");user.setDelFlag("2");assertThrows(ServiceException.class,()->access.scopedStationId("gas:remind:list"));}
     @Test void rootMustAlsoBeCurrentAndNormal(){user.setUserId(1L);when(users.selectUserById(1L)).thenReturn(user);assertNull(access.scopedStationId("gas:receipt:list"));user.setStatus("1");assertThrows(ServiceException.class,()->access.scopedStationId("gas:receipt:list"));}

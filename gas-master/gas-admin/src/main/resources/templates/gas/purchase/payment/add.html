@@ -51,12 +51,14 @@
 		</form>
 	</div>
 	<th:block th:include="include :: footer" />
-	<script type="text/javascript">
+	<script th:src="@{/ruoyi/js/admin-write.js}"></script>
+	<script th:inline="javascript">
 		var prefix = ctx + "gas/purchase/payment";
 
+		const submitCommand = bindAdminWrite(document.getElementById("form-payment-add"), prefix + "/add", [[${@permission.getPrincipalProperty('userId').toString()}]]);
 		function submitHandler() {
 			if ($.validate.form()) {
-				$.operate.save(prefix + "/add", $("#form-payment-add").serialize());
+				submitCommand();
 			}
 		}
 	</script>

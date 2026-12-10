@@ -3,6 +3,8 @@ package com.gas.gas.service.impl;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import com.gas.common.exception.ServiceException;
 import com.gas.gas.domain.*;
 import com.gas.gas.mapper.*;
@@ -39,7 +41,7 @@ public class InventoryAccountingV2Service
         this.receipts = receipts; this.ledgers = ledgers; this.orders = orders; this.facts = facts;
     }
 
-    public void consume(Long orderId, BigDecimal actual, String operator)
+    public Set<Long> consume(Long orderId, BigDecimal actual, String operator)
     {
         gate.requireActive();
         positive(actual);
@@ -64,10 +66,11 @@ public class InventoryAccountingV2Service
         one(accounting.insertConsumption(orderId, pool.getPoolId(), actual, totalId, operator));
         one(pools.addConsumed(pool.getPoolId(), actual));
         // No availability rejection: the entire actual quantity is a fact, unallocated part stays pending.
-        allocateLocked(pool, totalId, "INITIAL", operator);
+        Set<Long> touched = allocateLocked(pool, totalId, "INITIAL", operator);
         Long endId = ledger(pool.getPoolId(), orderId, "RESERVE_END", reservation.reservedQty(), operator);
         one(accounting.endReservation(orderId, pool.getPoolId(), endId));
         one(pools.addReserved(pool.getPoolId(), reservation.reservedQty().negate()));
+        return touched;
     }
 
     /** Accounting-only terminal release; does not initiate or complete any external refund. */
@@ -96,7 +99,7 @@ public class InventoryAccountingV2Service
     }
 
     /** Called inside the receipt/positive-adjustment transaction after its ledger and pool increment. */
-    public void allocateAfterSupply(Long poolId, Long sourceLedgerId, String operator)
+    public Set<Long> allocateAfterSupply(Long poolId, Long sourceLedgerId, String operator)
     {
         gate.requireActive();
         operator(operator);
@@ -108,13 +111,17 @@ public class InventoryAccountingV2Service
         GasPurchaseReceipt receipt = receipts.selectReceiptById(source.receiptId());
         require(receipt != null && Objects.equals(receipt.getStationId(), pool.getStationId())
                 && Objects.equals(receipt.getBuyerId(), pool.getBuyerId()) && Objects.equals(receipt.getGasType(), pool.getGasType()), "补分摊来源跨库存池");
-        allocateLocked(pool, sourceLedgerId, "IN".equals(source.bizType()) ? "RECEIPT" : "ADJUST", operator);
+        Set<Long> touched = allocateLocked(pool, sourceLedgerId, "IN".equals(source.bizType()) ? "RECEIPT" : "ADJUST", operator);
+        touched.add(receipt.getBatchId());
+        return touched;
     }
 
-    private void allocateLocked(GasInventoryPool pool, Long source, String kind, String operator)
+    private Set<Long> allocateLocked(GasInventoryPool pool, Long source, String kind, String operator)
     {
         // Pool -> pending ordered by occurrence -> receipts ordered by received_at/id. Never lock orders here.
         List<Pending> pending = accounting.lockPending(pool.getPoolId());
+        Set<Long> touched = new LinkedHashSet<>();
+        if (pending.isEmpty()) return touched;
         List<GasPurchaseReceipt> fifo = receipts.selectFifoForUpdate(pool.getStationId(), pool.getGasType());
         int index = 0;
         BigDecimal left = fifo.isEmpty() ? BigDecimal.ZERO : fifo.get(0).getRemain();
@@ -135,10 +142,12 @@ public class InventoryAccountingV2Service
                 one(accounting.insertAllocation(fact.orderId(), pool.getPoolId(), receipt.getReceiptId(), take, kind, source, operator));
                 one(receipts.addConsumed(receipt.getReceiptId(), take));
                 one(accounting.decreasePending(fact.orderId(), pool.getPoolId(), take));
+                touched.add(receipt.getBatchId());
                 left = left.subtract(take);
                 need = need.subtract(take);
             }
         }
+        return touched;
     }
 
     private Long ledger(Long poolId, Long orderId, String kind, BigDecimal qty, String operator)

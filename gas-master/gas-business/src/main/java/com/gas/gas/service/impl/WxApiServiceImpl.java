@@ -74,8 +74,8 @@ public class WxApiServiceImpl implements IWxApiService
     @Override
     public String getOpenidByCode(String code)
     {
-        String url = String.format(OAUTH_TOKEN_URL, appid(), secret(), code);
-        JSONObject resp = JSONObject.parseObject(restTemplate.getForObject(url, String.class));
+        String url = String.format(OAUTH_TOKEN_URL, appid(), urlEncode(secret()), urlEncode(code));
+        JSONObject resp = requestJson(url);
         requireWxSuccess(resp, "OAuth code 换 openid");
         return resp.getString("openid");
     }
@@ -101,7 +101,7 @@ public class WxApiServiceImpl implements IWxApiService
         if (accessToken == null || System.currentTimeMillis() > accessTokenExpireAt)
         {
             String url = String.format(ACCESS_TOKEN_URL, appid(), secret());
-            JSONObject resp = JSONObject.parseObject(restTemplate.getForObject(url, String.class));
+            JSONObject resp = requestJson(url);
             requireWxSuccess(resp, "获取 access_token");
             accessToken = resp.getString("access_token");
             // 微信有效期 7200 秒，提前 200 秒刷新
@@ -115,12 +115,22 @@ public class WxApiServiceImpl implements IWxApiService
         if (jsapiTicket == null || System.currentTimeMillis() > jsapiTicketExpireAt)
         {
             String url = String.format(JSAPI_TICKET_URL, accessToken());
-            JSONObject resp = JSONObject.parseObject(restTemplate.getForObject(url, String.class));
+            JSONObject resp = requestJson(url);
             requireWxSuccess(resp, "获取 jsapi_ticket");
             jsapiTicket = resp.getString("ticket");
             jsapiTicketExpireAt = System.currentTimeMillis() + (resp.getLongValue("expires_in") - 200) * 1000;
         }
         return jsapiTicket;
+    }
+
+    private JSONObject requestJson(String url)
+    {
+        try {
+            return JSONObject.parseObject(restTemplate.getForObject(url, String.class));
+        } catch (RuntimeException unavailable) {
+            log.warn("微信接口请求未完成 type={}", unavailable.getClass().getSimpleName());
+            throw new ServiceException("微信接口暂时不可用，请稍后重试");
+        }
     }
 
     private void requireWxSuccess(JSONObject resp, String action)
@@ -132,9 +142,16 @@ public class WxApiServiceImpl implements IWxApiService
         }
         if (resp.containsKey("errcode") && resp.getIntValue("errcode") != 0)
         {
-            log.error("{}失败：errcode={}, errmsg={}", action, resp.getIntValue("errcode"), resp.getString("errmsg"));
+            log.warn("{}失败：errcode={}", action, resp.getIntValue("errcode"));
             throw new ServiceException("微信接口调用失败（" + resp.getIntValue("errcode") + "）");
         }
+    }
+
+    @Override
+    public void validateConfiguration()
+    {
+        appid();
+        secret();
     }
 
     private String appid()
@@ -150,7 +167,7 @@ public class WxApiServiceImpl implements IWxApiService
     private String secret()
     {
         String secret = StringUtils.isNotEmpty(envSecret) ? envSecret : configService.selectConfigValue("wx.secret", "");
-        if (StringUtils.isEmpty(secret))
+        if (StringUtils.isBlank(secret))
         {
             throw new ServiceException("公众号 AppSecret 未配置（环境变量 GAS_WX_SECRET）");
         }

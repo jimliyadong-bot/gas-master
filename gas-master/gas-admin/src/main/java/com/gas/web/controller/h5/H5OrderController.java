@@ -35,6 +35,15 @@ public class H5OrderController extends BaseController
     @Autowired
     private IH5OrderService orderService;
 
+    @Autowired
+    private com.gas.gas.pay.PayGatewayRouter gateways;
+
+    private AjaxResult checkout(Object data) {
+        AjaxResult response = success(data);
+        response.put("realPaymentAvailable", gateways.available());
+        return response;
+    }
+
     /**
      * 扫码进站：站点信息 + 在线枪列表（含当前价）
      */
@@ -57,7 +66,7 @@ public class H5OrderController extends BaseController
         }
         Long couponId = parseCouponId(body);
         if (couponId != null && couponId <= 0) return error("优惠券参数错误");
-        return success(orderService.preview(H5UserContext.require(), (Long) args[0], (BigDecimal) args[1], couponId));
+        return checkout(orderService.preview(H5UserContext.require(), (Long) args[0], (BigDecimal) args[1], couponId));
     }
 
     /**
@@ -66,16 +75,21 @@ public class H5OrderController extends BaseController
     @PostMapping("/order")
     public AjaxResult create(@RequestBody Map<String, Object> body)
     {
+        String requestId = body == null || !(body.get("requestId") instanceof String key) ? null : key;
+        if (requestId == null || !requestId.matches("[A-Za-z0-9_-]{8,64}")) return error("下单请求号无效");
         Object[] args = parseGunAndAmount(body);
-        if (args == null)
-        {
-            return error("参数错误");
-        }
         Long couponId = parseCouponId(body);
-        if (couponId != null && couponId <= 0) return error("优惠券参数错误");
+        if (args == null || (couponId != null && couponId <= 0)) return rejected(requestId, "下单参数错误");
         H5User user = H5UserContext.require();
-        String requestId = body.get("requestId") == null ? null : String.valueOf(body.get("requestId"));
-        GasOrder order = orderService.createOrder(user, (Long) args[0], (BigDecimal) args[1], couponId, requestId);
+        GasOrder order;
+        try
+        {
+            order = orderService.createOrder(user, (Long) args[0], (BigDecimal) args[1], couponId, requestId);
+        }
+        catch (com.gas.common.exception.ServiceException rejected)
+        {
+            return rejected(requestId, rejected.getMessage());
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNo", order.getOrderNo());
         result.put("orderAmount", order.getOrderAmount());
@@ -84,7 +98,8 @@ public class H5OrderController extends BaseController
         result.put("payAmount", order.getPayAmount());
         result.put("estVolume", order.getEstVolume());
         result.put("expireAt", order.getExpireAt());
-        return success(result);
+        result.put("rehearsal", order.isRehearsal());
+        return checkout(result);
     }
 
     /**
@@ -98,6 +113,14 @@ public class H5OrderController extends BaseController
         TableDataInfo rspData = getDataTable(orderService.myOrders(user, page, size));
         rspData.setTotal(orderService.countMyOrders(user));
         return rspData;
+    }
+
+    private AjaxResult rejected(String requestId, String message)
+    {
+        AjaxResult result = error(message);
+        result.put("stationWriteAttemptRejected", true);
+        result.put("requestId", requestId);
+        return result;
     }
 
     /** 解析 gunId/orderAmount（容错非法数字） */
@@ -133,7 +156,7 @@ public class H5OrderController extends BaseController
     public AjaxResult detail(@PathVariable("orderNo") String orderNo)
     {
         H5User user = H5UserContext.require();
-        return success(orderService.myOrder(user, orderNo));
+        return checkout(orderService.myOrder(user, orderNo));
     }
 
     /** 阶段6：司机确认/拒绝加气员代下单 */
@@ -143,7 +166,7 @@ public class H5OrderController extends BaseController
     {
         Long couponId = parseCouponId(body);
         if (couponId != null && couponId <= 0) return error("优惠券参数错误");
-        return success(orderService.confirmProxyOrder(H5UserContext.require(), orderNo, couponId));
+        return checkout(orderService.confirmProxyOrder(H5UserContext.require(), orderNo, couponId));
     }
 
     @PostMapping("/order/{orderNo}/reject")

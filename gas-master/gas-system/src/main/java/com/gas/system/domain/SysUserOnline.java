@@ -55,6 +55,12 @@ public class SysUserOnline extends BaseEntity
     /** 序列化的Session数据\uff0c用于服务重吏后恢复会话 */
     private byte[] sessionData;
 
+    private String managementId;
+
+    public String getManagementId() { return managementId; }
+    public void setManagementId(String managementId) { this.managementId = managementId; }
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getSessionId()
     {
         return sessionId;
@@ -165,6 +171,7 @@ public class SysUserOnline extends BaseEntity
         this.status = status;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public OnlineSession getSession()
     {
         return session;
@@ -175,6 +182,7 @@ public class SysUserOnline extends BaseEntity
         this.session = session;
     }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public byte[] getSessionData()
     {
         return sessionData;
@@ -188,7 +196,6 @@ public class SysUserOnline extends BaseEntity
     @Override
     public String toString() {
         return new ToStringBuilder(this,ToStringStyle.MULTI_LINE_STYLE)
-            .append("sessionId", getSessionId())
             .append("loginName", getLoginName())
             .append("deptName", getDeptName())
             .append("ipaddr", getIpaddr())

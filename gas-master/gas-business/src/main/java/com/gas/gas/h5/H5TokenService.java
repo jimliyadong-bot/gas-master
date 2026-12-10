@@ -111,6 +111,12 @@ public class H5TokenService
         throw new JWTVerificationException("非法角色或身份 claims");
     }
 
+    public void validateConfiguration()
+    {
+        algorithm();
+        expireMillis();
+    }
+
     private Algorithm algorithm()
     {
         if (algorithm == null)
@@ -126,7 +132,7 @@ public class H5TokenService
                         // 即使存量库尚未执行升级脚本，也拒绝使用历史公开密钥
                         secret = "";
                     }
-                    if (StringUtils.isEmpty(secret) || secret.getBytes(StandardCharsets.UTF_8).length < 32)
+                    if (StringUtils.isBlank(secret) || secret.getBytes(StandardCharsets.UTF_8).length < 32)
                     {
                         throw new ServiceException("H5 JWT 密钥未配置或强度不足（环境变量 GAS_H5_JWT_SECRET，至少32字节）");
                     }
@@ -146,7 +152,8 @@ public class H5TokenService
                 if (expireMillis < 0)
                 {
                     long hours = Long.parseLong(configService.selectConfigValue("h5.jwt.expire.hours", "168"));
-                    expireMillis = hours * 3600_000L;
+                    if (hours <= 0) throw new ServiceException("H5 JWT 有效期必须为正数");
+                    expireMillis = Math.multiplyExact(hours, 3600_000L);
                 }
             }
         }

@@ -53,6 +53,30 @@ test('OAuth exchange sends the code in the POST body and only stores a returned 
   assert.equal(await page.evaluate(() => localStorage.getItem('h5_token')), token)
   token = null
   await page.goto(origin + '/index?h5_code=incomplete')
+  await page.waitForURL('**/oauth-error?**')
+  await page.getByRole('button', { name: '重新授权' }).click()
   await page.waitForURL('**/api/h5/wx/authorize?**')
   assert.equal(await page.evaluate(() => localStorage.getItem('h5_token')), 'browser-fixture')
+})
+
+test('a second rejected identity stops automatic OAuth and retains the scanned station', { skip: !enabled }, async t => {
+  const page = await browser.newPage()
+  t.after(() => page.close())
+  let authorizations = 0
+  await page.addInitScript(() => localStorage.setItem('h5_token', 'fixture-identity'))
+  await page.route('**/api/h5/c/me', route => route.fulfill({ status: 401, json: { msg: 'fixture rejected' } }))
+  await page.route('**/api/h5/wx/authorize?**', route => {
+    authorizations++
+    return route.fulfill({ contentType: 'text/plain', body: 'fixture authorization' })
+  })
+  await page.goto(origin + '/station/owned-station')
+  await page.waitForURL('**/api/h5/wx/authorize?**')
+  assert.equal(new URL(page.url()).searchParams.get('redirect'), '/station/owned-station')
+  await page.goto(origin + '/station/owned-station')
+  await page.waitForURL('**/oauth-error?**')
+  assert.equal(authorizations, 1)
+  assert.equal(new URL(page.url()).searchParams.get('target'), '/station/owned-station')
+  await page.getByRole('button', { name: '重新授权' }).click()
+  await page.waitForURL('**/api/h5/wx/authorize?**')
+  assert.equal(authorizations, 2)
 })

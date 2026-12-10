@@ -76,11 +76,15 @@ public class GasManagementSupport {
             throw new ServiceException("页码或每页条数无效（最多100条）");
         PageHelper.startPage(page.getPageNum(),page.getPageSize()).setReasonable(false); // Fixed mapper ordering, no client SQL sort.
     }
-    public static <T> void export(HttpServletResponse response,Class<T> type,Supplier<List<T>> query,String name) {
+    public static <T> List<T> exportRows(Supplier<List<T>> query) {
         List<T> rows;
         try { PageHelper.startPage(1,5001,false); rows=query.get(); }
         finally { PageHelper.clearPage(); }
         if(rows.size()>5000)throw new ServiceException("最多导出5000条，请缩小筛选范围");
+        return rows;
+    }
+    public static <T> void export(HttpServletResponse response,Class<T> type,Supplier<List<T>> query,String name) {
+        List<T> rows = exportRows(query);
         response.setHeader("Cache-Control","no-store");
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         new ExcelUtil<>(type).exportExcel(response,rows,name);

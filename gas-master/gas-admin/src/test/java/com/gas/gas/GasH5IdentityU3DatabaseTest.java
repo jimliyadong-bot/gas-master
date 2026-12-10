@@ -43,7 +43,7 @@ class GasH5IdentityU3DatabaseTest {
         var gate=new H5IdentityGate(repo,true); var auth=mock(H5IdentityAuthorizer.class);
         when(auth.require(any(String[].class))).thenReturn(new Authorization(1,"root",null));
         admin=proxy(new H5IdentityAdminService(repo,auth,gate),manager);wx=mock(IWxApiService.class);
-        sessions=proxy(new H5IdentitySessions(repo,gate,wx),manager);
+        sessions=proxy(new H5IdentitySessions(repo,gate,wx,manager),manager);
         var factory=new SqlSessionFactoryBean();factory.setDataSource(f.source);
         factory.setTypeAliasesPackage("com.gas.gas.domain");
         var resources=new ArrayList<ClassPathResource>();

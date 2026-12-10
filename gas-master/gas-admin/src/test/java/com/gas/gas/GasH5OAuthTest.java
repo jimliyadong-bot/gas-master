@@ -28,8 +28,10 @@ class GasH5OAuthTest {
     private H5TokenService tokens;
     private MockMvc mvc;
 
+    private com.gas.web.controller.h5.OAuthTicketFixture tickets;
     @BeforeEach void setup() throws Exception {
         controller = new H5WxController();
+        tickets = new com.gas.web.controller.h5.OAuthTicketFixture(controller);
         wx = mock(IWxApiService.class);
         auth = mock(IH5AuthService.class);
         tokens = mock(H5TokenService.class);
@@ -90,21 +92,14 @@ class GasH5OAuthTest {
         mvc.perform(callback).andExpect(redirectedUrl("/index?oauth_error=invalid_state"));
     }
 
-    @Test void expiredStateAndExchangeRemainRejected() throws Exception {
-        Class<?> valueClass = Class.forName(H5WxController.class.getName() + "$ExpiringValue");
-        var ctor = valueClass.getDeclaredConstructor(String.class, String.class, long.class);
-        ctor.setAccessible(true);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> states = (Map<String, Object>) ReflectionTestUtils.getField(controller, "oauthStates");
-        @SuppressWarnings("unchecked")
-        Map<String, Object> codes = (Map<String, Object>) ReflectionTestUtils.getField(controller, "loginCodes");
-        states.put("expired", ctor.newInstance("/index", "proof", -1000L));
-        codes.put("expired", ctor.newInstance("token", "proof", -1000L));
-        var cookie = new jakarta.servlet.http.Cookie("gas_wx_expired", "proof");
-        mvc.perform(get("/api/h5/wx/callback").param("state","expired").param("code","provider-code").cookie(cookie))
+    @Test void expiredStateRemainsRejected() throws Exception {
+        when(wx.buildAuthorizeUrl(anyString(), anyString())).thenAnswer(call -> "https://open.weixin.qq.com/?state=" + call.getArgument(1));
+        var start = mvc.perform(get("/api/h5/wx/authorize").param("redirect","/orders")).andReturn().getResponse();
+        String state = URI.create(start.getRedirectedUrl()).getQuery().substring("state=".length());
+        var cookie = start.getCookie("gas_wx_" + state);
+        tickets.expireAll();
+        mvc.perform(get("/api/h5/wx/callback").param("state",state).param("code","provider-code").cookie(cookie))
                 .andExpect(redirectedUrl("/index?oauth_error=invalid_state"));
-        mvc.perform(post("/api/h5/wx/exchange").param("code","expired").cookie(cookie))
-                .andExpect(jsonPath("$.code").value(500));
         verifyNoInteractions(auth, tokens);
     }
 

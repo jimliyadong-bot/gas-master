@@ -32,6 +32,19 @@ class GasMasterDataMappingTest {
         return config;
     }
     String sql(Configuration config,String name,String operation){return config.getMappedStatement("com.gas.gas.mapper."+name+"."+operation).getBoundSql(Map.of("gunId",7L,"stationId",9L,"priceId",1L,"effectiveTo","2026-12-09 12:00:00")).getSql().replaceAll("\\s+"," ").trim().toLowerCase(Locale.ROOT);}
+    @Test void touchedBalancesBindTheIdSetAndStationAndCountEachReceiptOnce() throws Exception {
+        var config = mapper("GasRemindMapper", com.gas.gas.domain.GasRemind.class);
+        var statement = config.getMappedStatement("com.gas.gas.mapper.GasRemindMapper.selectBatchBalances");
+        var bound = statement.getBoundSql(Map.of("stationId", 3L, "gasType", "CNG", "batchIds", List.of(5L,7L,9L)));
+        String sql = bound.getSql().replaceAll("\\\\s+", " ").toLowerCase(Locale.ROOT);
+        assertTrue(sql.contains("where batch_id in") && sql.contains("group by batch_id"));
+        assertTrue(sql.contains("b.station_id=?") && sql.contains("b.gas_type=?"));
+        assertEquals(5, bound.getParameterMappings().size());
+        var daily = config.getMappedStatement("com.gas.gas.mapper.GasRemindMapper.selectInvoicePage")
+                .getBoundSql(Map.of("after",9L)).getSql();
+        assertTrue(daily.contains("invoice_status='UNINVOICED'") && daily.contains("as hasReceipts"));
+    }
+
     @Test void lockingQueriesDoNotTakeJoinedParentLocksAndBypassMybatisCache() throws Exception {
         for(var item:Map.of("GasGunMapper",GasGun.class,"GasStationMapper",GasStation.class,"GasGunPriceMapper",GasGunPrice.class).entrySet()){
             var config=mapper(item.getKey(),item.getValue());
@@ -58,6 +71,41 @@ class GasMasterDataMappingTest {
         for(String method:List.of("countActiveH5Bindings","countActiveShifts")){
             assertFalse(sql(c,"GasStationMapper",method).contains("for update"));
             var mapped=c.getMappedStatement("com.gas.gas.mapper.GasStationMapper."+method);assertFalse(mapped.isUseCache());assertTrue(mapped.isFlushCacheRequired());
+        }
+    }
+    @ParameterizedTest
+    @ValueSource(strings={"gas/purchase/receipt/add","gas/purchase/payment/add","gas/coupon/grant","gas/station/station","monitor/cache/cache"})
+    void reviewedAdminPagesRenderAgainstTheirRealTemplates(String template) {
+        var servlet = new MockServletContext();
+        try (var app = new GenericWebApplicationContext(servlet)) {
+            var permission = mock(com.gas.framework.web.service.PermissionService.class);
+            when(permission.getPrincipalProperty("userId")).thenReturn(9007199254740993L);
+            app.registerBean("permission", com.gas.framework.web.service.PermissionService.class, () -> permission);
+            app.registerBean("dict", DictService.class, () -> mock(DictService.class));
+            app.registerBean("gasStationAccess", com.gas.web.controller.gas.GasStationAccess.class,
+                    () -> mock(com.gas.web.controller.gas.GasStationAccess.class));
+            app.refresh();
+            servlet.setAttribute(WebApplicationContext.ROOT_WEB_APPLICATION_CONTEXT_ATTRIBUTE, app);
+            var request = new MockHttpServletRequest(servlet);
+            request.setRequestURI("/" + template);
+            request.setSession(new MockHttpSession(servlet));
+            var response = new MockHttpServletResponse();
+            var exchange = JakartaServletWebApplication.buildApplication(servlet).buildExchange(request, response);
+            var resolver = new ClassLoaderTemplateResolver();
+            resolver.setPrefix("templates/");
+            resolver.setSuffix(".html");
+            resolver.setCharacterEncoding("UTF-8");
+            var engine = new SpringTemplateEngine();
+            engine.setTemplateResolver(resolver);
+            var coupon = new com.gas.gas.domain.GasCouponTemplate();
+            coupon.setTemplateId(4L);
+            var context = new WebContext(exchange, Locale.SIMPLIFIED_CHINESE, Map.of("template", coupon,
+                    "batches", List.of(), "cacheNames", List.of("sys-dict"), "cacheName", "sys-dict", "cacheKeys", List.of("fixture")));
+            context.setVariable(ThymeleafEvaluationContext.THYMELEAF_EVALUATION_CONTEXT_CONTEXT_VARIABLE_NAME, new ThymeleafEvaluationContext(app, null));
+            String html = engine.process(template, context);
+            if (template.endsWith("/station")) assertFalse(html.contains("onclick=\"$.operate.add()"));
+            else if (template.endsWith("/cache")) assertTrue(html.contains("data-key=\"fixture\""));
+            else assertTrue(html.contains("\"9007199254740993\"") && html.contains("/ruoyi/js/admin-write.js"));
         }
     }
     @ParameterizedTest @ValueSource(strings={"CNG","LNG"})

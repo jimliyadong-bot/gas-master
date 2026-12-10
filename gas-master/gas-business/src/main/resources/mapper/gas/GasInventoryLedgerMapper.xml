@@ -60,7 +60,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND l.create_time &gt;= #{params.beginDate}
 			</if>
 			<if test="params.endDate != null and params.endDate != ''">
-				AND l.create_time &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)
+				AND l.create_time &lt;= concat(#{params.endDate}, ' 23:59:59.999999')
 			</if>
 		</where>
 		order by l.create_time desc, l.ledger_id desc

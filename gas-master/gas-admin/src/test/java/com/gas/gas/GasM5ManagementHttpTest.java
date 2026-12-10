@@ -165,9 +165,9 @@ class GasM5ManagementHttpTest {
         ok(send("POST","/gas/inventory/alert",Map.of("poolId",Long.toString(pool),"alertThreshold","")));
         denied(send("POST","/gas/purchase/batch/invoice",Map.of("batchId",Long.toString(batch),"invoiceStatus","UNKNOWN")));
         ok(send("POST","/gas/purchase/batch/invoice",Map.of("batchId",Long.toString(batch),"invoiceStatus","INVOICED","invoiceNo","OWNED-123")));
-        ok(send("POST","/gas/purchase/receipt/add",Map.of("batchId",Long.toString(empty),"qty","10","receivedAt","2026-11-30 12:00:00")));
+        ok(send("POST","/gas/purchase/receipt/add",Map.of("requestId",UUID.randomUUID().toString().replace("-",""),"batchId",Long.toString(empty),"qty","10","receivedAt","2026-11-30 12:00:00")));
         assertEquals(1,number("select count(*) from gas_purchase_receipt where batch_id=?",empty));
-        ok(send("POST","/gas/purchase/payment/add",Map.of("batchId",Long.toString(batch),"amount","12.50","paidAt","2026-11-30","payMethod","BANK")));
+        ok(send("POST","/gas/purchase/payment/add",Map.of("requestId",UUID.randomUUID().toString().replace("-",""),"batchId",Long.toString(batch),"amount","12.50","paidAt","2026-11-30","payMethod","BANK")));
         ok(send("POST","/gas/purchase/payment/remove",Map.of("ids",Long.toString(payment))));
         long removable=newBatch(f.station,"-R");ok(send("POST","/gas/purchase/batch/remove",Map.of("ids",Long.toString(removable))));
         assertEquals(0,number("select count(*) from gas_purchase_batch where batch_id=?",removable));
@@ -213,7 +213,7 @@ class GasM5ManagementHttpTest {
         long shift=number("select shift_id from gas_shift where station_id=? and user_id=? and active_flag=1",f.station,f.employee);f.shifts.endShift(f.worker,shift);
         var summary=h5(tokens.issue(f.worker),"/api/h5/s/shift/"+shift+"/summary");var backShift=row(table("/gas/shift/list",Map.of()).path("rows"),"shiftId",Long.toString(shift));
         sameNumbers(summary,backShift,"proxyCount","redeemCount","cngVolume","lngVolume");assertEquals(0,summary.path("completedPayAmount").decimalValue().compareTo(backShift.path("payAmount").decimalValue()));assertEquals(0,summary.path("cngVolume").decimalValue().compareTo(new BigDecimal("120")));
-        ok(send("POST","/gas/purchase/receipt/add",Map.of("batchId",Long.toString(empty),"qty","50","receivedAt","2026-11-30 12:00:00")));
+        ok(send("POST","/gas/purchase/receipt/add",Map.of("requestId",UUID.randomUUID().toString().replace("-",""),"batchId",Long.toString(empty),"qty","50","receivedAt","2026-11-30 12:00:00")));
         matchingPools(token,"20");long added=number("select receipt_id from gas_purchase_receipt where batch_id=?",empty);
         ok(send("POST","/gas/inventory/adjust",Map.of("poolId",Long.toString(pool),"receiptId",Long.toString(added),"qty","-5","reason","M5整体对账盘亏")));
         matchingPools(token,"15");
@@ -249,6 +249,7 @@ class GasM5ManagementHttpTest {
         while(number("select count(*) from sys_oper_log where oper_name=?",f.login)<expectedOperations && System.nanoTime()<deadline)Thread.sleep(20);
         assertEquals(expectedOperations,number("select count(*) from sys_oper_log where oper_name=?",f.login),"known async operation audits must finish before cleanup");
         f.jdbc.update("delete from sys_oper_log where oper_name=?",f.login);
+        f.jdbc.update("delete r from gas_admin_write_request r join sys_user u on u.user_id=r.actor_id where u.user_id=? and u.login_name=?", f.user, f.login);
         f.jdbc.update("delete from gas_purchase_payment where batch_id in (select batch_id from gas_purchase_batch where buyer_id=?)",f.buyer);
         f.cleanup();
         System.out.println("M5_MANAGEMENT: OWNED_FIXTURES_AUDITS_CLEANED_ACTIVE_UNCHANGED");

@@ -19,6 +19,8 @@ public interface ISysUserOnlineService
      */
     public SysUserOnline selectOnlineById(String sessionId);
 
+    List<SysUserOnline> selectOnlineByManagementIds(List<String> managementIds);
+
     public SysUserOnline selectOnlineByIdForUpdate(String sessionId);
 
     public void insertOnline(SysUserOnline online);

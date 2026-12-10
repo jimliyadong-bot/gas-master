@@ -44,7 +44,7 @@
 
 		$(function() {
 		    var options = {
-		    	uniqueId: "sessionId",
+		        uniqueId: "managementId",
 		        url: prefix + "/list",
 		        exportUrl: prefix + "/export",
 		        sortName: "lastAccessTime",
@@ -61,7 +61,7 @@
                     }
                 },
 		        {
-		            field: 'sessionId',
+		            field: 'managementId',
 		            title: '会话编号',
 		            formatter: function(value, row, index) {
                     	return $.table.tooltip(value);
@@ -118,7 +118,7 @@
 		            title: '操作',
 		            align: 'center',
 		            formatter: function(value, row, index) {
-		                var msg = '<a class="btn btn-danger btn-xs ' + forceFlag + '" href="javascript:void(0)" onclick="forceLogout(\'' + row.sessionId + '\')"><i class="fa fa-sign-out"></i>强退</a> ';
+		                var msg = '<a class="btn btn-danger btn-xs ' + forceFlag + '" href="javascript:void(0)" onclick="forceLogout(\'' + row.managementId + '\')"><i class="fa fa-sign-out"></i>强退</a> ';
 		                return msg;
 		            }
 		        }]
@@ -127,16 +127,16 @@
 		});
 
 		// 单条强退
-		function forceLogout(sessionId) {
+		function forceLogout(managementId) {
 		    $.modal.confirm("确定要强制选中用户下线吗？", function() {
-		    	var data = { "ids": sessionId };
+		        var data = { "ids": managementId };
 		        $.operate.post(prefix + "/batchForceLogout", data);
 		    })
 		}
 
 		// 批量强退
 		function batchForceLogout() {
-		    var rows = $.table.selectColumns("sessionId");
+		    var rows = $.table.selectColumns("managementId");
 		    if (rows.length == 0) {
 		        $.modal.alertWarning("请选择要强退的用户");
 		        return;

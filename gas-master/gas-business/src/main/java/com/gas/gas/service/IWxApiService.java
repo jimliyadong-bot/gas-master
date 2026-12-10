@@ -11,6 +11,9 @@ import java.util.Map;
 public interface IWxApiService
 {
 
+    /** Verify locally available credentials without contacting the provider. */
+    void validateConfiguration();
+
     /** 网页授权页跳转 URL（snsapi_base，state 透传回调） */
     String buildAuthorizeUrl(String redirectUri, String state);
 

@@ -14,7 +14,6 @@ import com.gas.common.core.controller.BaseController;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.core.page.TableDataInfo;
 import com.gas.common.core.session.OnlineSession;
-import com.gas.common.core.text.Convert;
 import com.gas.common.enums.BusinessType;
 import com.gas.common.utils.ShiroUtils;
 import com.gas.framework.shiro.session.OnlineSessionDAO;
@@ -61,22 +60,23 @@ public class SysUserOnlineController extends BaseController
     @ResponseBody
     public AjaxResult batchForceLogout(String ids)
     {
-        for (String sessionId : Convert.toStrArray(ids))
+        if (ids == null || !ids.matches("[0-9a-f]{64}(,[0-9a-f]{64}){0,99}")) return error("会话管理编号无效");
+        if (ids.contains(",")) ShiroUtils.getSubject().checkPermission("monitor:online:batchForceLogout");
+        List<String> requested = java.util.Arrays.stream(ids.split(",")).distinct().toList();
+        List<SysUserOnline> targets = userOnlineService.selectOnlineByManagementIds(requested);
+        if (targets.size() != requested.size()) return error("部分用户已下线，请刷新列表");
+        String currentSession = ShiroUtils.getSessionId();
+        if (targets.stream().anyMatch(row -> currentSession.equals(row.getSessionId()))) return error("当前登录用户无法强退");
+        for (SysUserOnline online : targets)
         {
-            SysUserOnline online = userOnlineService.selectOnlineById(sessionId);
-            if (online == null)
-            {
-                return error("用户已下线");
+            String sessionId = online.getSessionId();
+            OnlineSession onlineSession;
+            try {
+                onlineSession = (OnlineSession) onlineSessionDAO.readSession(sessionId);
+            } catch (org.apache.shiro.session.UnknownSessionException alreadyOffline) {
+                continue;
             }
-            OnlineSession onlineSession = (OnlineSession) onlineSessionDAO.readSession(online.getSessionId());
-            if (onlineSession == null)
-            {
-                return error("用户已下线");
-            }
-            if (sessionId.equals(ShiroUtils.getSessionId()))
-            {
-                return error("当前登录用户无法强退");
-            }
+            if (onlineSession == null) continue;
             onlineSessionDAO.delete(onlineSession);
             userOnlineService.removeUserCache(online.getLoginName(), sessionId);
         }

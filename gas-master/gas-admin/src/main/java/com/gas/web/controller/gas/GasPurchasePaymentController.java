@@ -37,6 +37,8 @@ public class GasPurchasePaymentController extends BaseController
 {
     private String prefix = "gas/purchase/payment";
 
+    @Autowired private AdminWriteRequests writeRequests;
+
     @Autowired
     private IGasPurchasePaymentService paymentService;
 
@@ -92,11 +94,17 @@ public class GasPurchasePaymentController extends BaseController
     @PostMapping("/add")
     @ResponseBody
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public AjaxResult addSave(@Validated GasPurchasePayment payment)
+    public AjaxResult addSave(@Validated GasPurchasePayment payment, String requestId)
     {
         records.batch(payment.getBatchId(), true, "gas:payment:list", "gas:payment:add");
         payment.setCreateBy(getLoginName());
-        return toAjax(paymentService.insertPayment(payment));
+        long id = writeRequests.execute(getUserId(), "PAYMENT", requestId, () -> {
+            if (paymentService.insertPayment(payment) != 1) throw new IllegalStateException("付款登记未保存");
+            return payment.getPaymentId();
+        }, payment.getBatchId(), payment.getAmount(), payment.getPaidAt(), payment.getPayMethod(), payment.getVoucherUrl(), payment.getRemark());
+        AjaxResult result = success("付款登记成功");
+        result.put("paymentId", id);
+        return result;
     }
 
     @Log(title = "采购付款", businessType = BusinessType.DELETE)

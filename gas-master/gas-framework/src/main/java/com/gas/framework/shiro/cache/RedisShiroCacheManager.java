@@ -1,6 +1,7 @@
 package com.gas.framework.shiro.cache;
 
 import java.io.*;
+import com.gas.framework.shiro.session.SessionInputFilter;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
@@ -192,6 +193,7 @@ public class RedisShiroCacheManager implements NamedCacheManager, SessionRegistr
             if (USERS.equals(name)) return JSON.writeValueAsString(value);
             var bytes = new ByteArrayOutputStream();
             try (var stream = new ObjectOutputStream(bytes)) { stream.writeObject(value); }
+            if (bytes.size() > SessionInputFilter.MAX_BYTES) throw new CacheException("Redis cache value exceeds size limit");
             return Base64.getEncoder().encodeToString(bytes.toByteArray());
         }
         catch (IOException e) { throw new CacheException("Cannot serialize Redis cache value", e); }
@@ -204,22 +206,13 @@ public class RedisShiroCacheManager implements NamedCacheManager, SessionRegistr
         {
             if (LOGIN.equals(name)) return new AtomicInteger(Integer.parseInt(value));
             if (USERS.equals(name)) return new ArrayDeque<>(JSON.readValue(value, new TypeReference<List<String>>() {}));
+            if (value.length() > 4 * ((SessionInputFilter.MAX_BYTES + 2) / 3))
+                throw new CacheException("Redis cache value exceeds size limit");
             byte[] bytes = Base64.getDecoder().decode(value);
+            if (bytes.length > SessionInputFilter.MAX_BYTES) throw new CacheException("Redis cache value exceeds size limit");
             try (var stream = new ObjectInputStream(new ByteArrayInputStream(bytes)))
             {
-                stream.setObjectInputFilter(info -> {
-                    if (info.depth() > 50 || info.references() > 100000 || info.arrayLength() > 1000000
-                            || info.streamBytes() > 5_000_000) return ObjectInputFilter.Status.REJECTED;
-                    Class<?> type = info.serialClass();
-                    if (type == null) return ObjectInputFilter.Status.UNDECIDED;
-                    while (type.isArray()) type = type.getComponentType();
-                    String typeName = type.getName();
-                    return type.isPrimitive() || typeName.startsWith("java.lang.") || typeName.startsWith("java.util.")
-                            || typeName.equals("java.sql.Date") || typeName.equals("java.sql.Time") || typeName.equals("java.sql.Timestamp")
-                            || typeName.startsWith("java.time.") || typeName.startsWith("java.math.")
-                            || typeName.startsWith("com.gas.") || typeName.startsWith("org.apache.shiro.")
-                            ? ObjectInputFilter.Status.ALLOWED : ObjectInputFilter.Status.REJECTED;
-                });
+                stream.setObjectInputFilter(SessionInputFilter.forCache(name));
                 return stream.readObject();
             }
         }

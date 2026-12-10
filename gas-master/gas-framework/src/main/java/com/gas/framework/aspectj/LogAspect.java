@@ -20,9 +20,7 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.filter.PropertyPreFilter;
 import com.gas.common.annotation.Log;
 import com.gas.common.core.domain.entity.SysUser;
-import com.gas.common.core.text.Convert;
 import com.gas.common.enums.BusinessStatus;
-import com.gas.common.utils.ExceptionUtil;
 import com.gas.common.utils.ServletUtils;
 import com.gas.common.utils.ShiroUtils;
 import com.gas.common.utils.StringUtils;
@@ -42,7 +40,7 @@ public class LogAspect
     private static final Logger log = LoggerFactory.getLogger(LogAspect.class);
 
     /** 排除敏感属性字段 */
-    public static final String[] EXCLUDE_PROPERTIES = { "password", "oldPassword", "newPassword", "confirmPassword" };
+    public static final String[] EXCLUDE_PROPERTIES = { "password", "oldPassword", "newPassword", "confirmPassword", "phone", "phonenumber", "token", "accessToken", "sessionId", "sessionData", "secret", "appSecret" };
 
     /** 计算操作消耗时间 */
     private static final ThreadLocal<Long> TIME_THREADLOCAL = new NamedThreadLocal<Long>("Cost Time");
@@ -109,7 +107,7 @@ public class LogAspect
             if (e != null)
             {
                 operLog.setStatus(BusinessStatus.FAIL.ordinal());
-                operLog.setErrorMsg(StringUtils.substring(Convert.toStr(e.getMessage(), ExceptionUtil.getExceptionMessage(e)), 0, 2000));
+                operLog.setErrorMsg(e.getClass().getSimpleName());
             }
             // 设置方法名称
             String className = joinPoint.getTarget().getClass().getName();
@@ -127,7 +125,7 @@ public class LogAspect
         catch (Exception exp)
         {
             // 记录本地异常日志
-            log.error("异常信息:{}", exp.getMessage());
+            log.error("操作审计写入失败 type={}", exp.getClass().getName());
             exp.printStackTrace();
         }
         finally
@@ -160,7 +158,7 @@ public class LogAspect
         // 是否需要保存response，参数和值
         if (log.isSaveResponseData() && StringUtils.isNotNull(jsonResult))
         {
-            operLog.setJsonResult(StringUtils.substring(JSON.toJSONString(jsonResult), 0, 2000));
+            operLog.setJsonResult(StringUtils.substring(JSON.toJSONString(jsonResult, excludePropertyPreFilter(log.excludeParamNames())), 0, 2000));
         }
     }
 
@@ -221,7 +219,7 @@ public class LogAspect
                     }
                     catch (Exception e)
                     {
-                        log.error("请求参数拼装异常 msg:{}, 参数:{}", e.getMessage(), paramsArray, e);
+                        log.warn("操作审计参数无法序列化 type={}", e.getClass().getName());
                     }
                 }
             }

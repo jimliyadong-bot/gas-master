@@ -34,6 +34,8 @@ public class OnlineSessionFactory implements SessionFactory
         {
             try (ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(userOnline.getSessionData())))
             {
+                if (userOnline.getSessionData().length > SessionInputFilter.MAX_BYTES) throw new IOException("Stored session exceeds size limit");
+                ois.setObjectInputFilter(SessionInputFilter::check);
                 Object restored = ois.readObject();
                 if (!(restored instanceof OnlineSession))
                 {
@@ -45,16 +47,16 @@ public class OnlineSessionFactory implements SessionFactory
                 {
                     onlineSession.setId(userOnline.getSessionId());
                 }
+                if (!userOnline.getSessionId().equals(onlineSession.getId())) throw new IOException("Stored session ID mismatch");
                 return onlineSession;
             }
             catch (ClassNotFoundException e)
             {
-                log.info("Stored session is incompatible with this application version; login required, sessionId={}",
-                        userOnline.getSessionId());
+                log.info("Stored session is incompatible with this application version; login required");
             }
             catch (IOException e)
             {
-                log.warn("Stored session cannot be restored; login required, sessionId={}", userOnline.getSessionId(), e);
+                log.warn("Stored session cannot be restored; login required ({})", e.getClass().getSimpleName());
             }
             // 恢复失败时返回已停止的空会话，交由 Shiro 的失效流程清理，禁止恢复旧认证信息。
             OnlineSession invalidSession = new OnlineSession();

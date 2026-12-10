@@ -61,7 +61,7 @@ public class CacheController extends BaseController
         return prefix + "/cache::fragment-cache-value";
     }
 
-    @RequiresPermissions("monitor:cache:view")
+    @RequiresPermissions("monitor:cache:clear")
     @PostMapping("/clearCacheName")
     @ResponseBody
     public AjaxResult clearCacheName(String cacheName, ModelMap mmap)
@@ -70,7 +70,7 @@ public class CacheController extends BaseController
         return AjaxResult.success();
     }
 
-    @RequiresPermissions("monitor:cache:view")
+    @RequiresPermissions("monitor:cache:clear")
     @PostMapping("/clearCacheKey")
     @ResponseBody
     public AjaxResult clearCacheKey(String cacheName, String cacheKey, ModelMap mmap)
@@ -79,8 +79,8 @@ public class CacheController extends BaseController
         return AjaxResult.success();
     }
 
-    @RequiresPermissions("monitor:cache:view")
-    @GetMapping("/clearAll")
+    @RequiresPermissions("monitor:cache:clear")
+    @PostMapping("/clearAll")
     @ResponseBody
     public AjaxResult clearAll(ModelMap mmap)
     {

@@ -12,6 +12,10 @@ import com.gas.gas.domain.GasInventoryPool;
  */
 public interface GasInventoryPoolMapper
 {
+    GasInventoryPool selectAlertForUpdate(@Param("stationId") Long stationId, @Param("gasType") String gasType);
+
+    List<GasInventoryPool> selectAlertPage(long after);
+
     public List<GasInventoryPool> selectPoolList(GasInventoryPool pool);
 
     public GasInventoryPool selectPoolById(Long poolId);

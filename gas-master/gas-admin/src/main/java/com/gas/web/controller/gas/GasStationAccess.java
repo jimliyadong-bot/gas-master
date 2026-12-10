@@ -18,6 +18,9 @@ import com.gas.system.service.*;
 @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
 public class GasStationAccess {
     private static final Set<String> PERMISSIONS=Set.of(
+        "gas:station:list","gas:station:export","gas:station:add","gas:station:edit","gas:station:remove",
+        "gas:gun:list","gas:gun:export","gas:gun:add","gas:gun:edit","gas:gun:remove",
+        "gas:price:list","gas:price:add","gas:price:remove",
         "gas:batch:list","gas:batch:export","gas:batch:add","gas:batch:edit","gas:batch:remove","gas:batch:invoice",
         "gas:receipt:list","gas:receipt:export","gas:receipt:add",
         "gas:payment:list","gas:payment:export","gas:payment:add","gas:payment:remove",
@@ -74,6 +77,15 @@ public class GasStationAccess {
         try { scopedStationId(permissions); return true; }
         catch(ServiceException e) { return false; }
     }
+    public boolean allowsGlobal(String permission) {
+        StationReadScope scope = probeStation(permission);
+        return scope.allowed() && scope.station() == null;
+    }
+
+    public void requireGlobal(String permission) {
+        require(scopedStationId(permission) == null, "基础资料维护需要该操作的全站数据权限");
+    }
+
     public void requireStation(Long stationId,String... permissions) { check(scopedStationId(permissions),stationId); }
     public void scope(BaseEntity filter,String... permissions) {
         // Always overwrite, including ALL=null. Client params cannot manufacture a server scope.

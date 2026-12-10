@@ -68,7 +68,7 @@ public class GasConfigController extends BaseController
         String[] keys = ids.split(",");
         for (String key : keys)
         {
-            if (SENSITIVE_KEYS.contains(key))
+            if (SENSITIVE_KEYS.contains(key.trim().toLowerCase(java.util.Locale.ROOT)))
             {
                 return error("认证密钥只能通过环境变量维护");
             }
@@ -111,6 +111,7 @@ public class GasConfigController extends BaseController
     @GetMapping("/edit/{configKey}")
     public String edit(@PathVariable("configKey") String configKey, ModelMap mmap)
     {
+        if (!isEditableKey(configKey)) throw new com.gas.common.exception.ServiceException("该参数不可编辑");
         GasConfig config = configService.selectConfigByKey(configKey);
         if (config != null)
         {
@@ -147,12 +148,12 @@ public class GasConfigController extends BaseController
 
     private boolean isEditableKey(String key)
     {
-        return key != null && key.matches("[A-Za-z0-9_.-]{1,64}") && !SENSITIVE_KEYS.contains(key);
+        return key != null && key.matches("[A-Za-z0-9_.-]{1,64}") && !SENSITIVE_KEYS.contains(key.trim().toLowerCase(java.util.Locale.ROOT));
     }
 
     private void maskSensitive(GasConfig config)
     {
-        if (SENSITIVE_KEYS.contains(config.getConfigKey()))
+        if (config.getConfigKey() != null && SENSITIVE_KEYS.contains(config.getConfigKey().trim().toLowerCase(java.util.Locale.ROOT)))
         {
             config.setConfigValue("******");
         }

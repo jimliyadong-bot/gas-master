@@ -269,12 +269,12 @@ class GasRedisCacheTest
             CacheUtils.put("sys-config", "shared-key", "config");
             CacheUtils.put("sys-cache", "shared-key", "general");
             var monitor = new CacheService();
-            assertEquals(6, monitor.getCacheNames().length);
-            assertEquals(Set.of("shared-key"), monitor.getCacheKeys("sys-config"));
-            assertEquals("config", monitor.getCacheValue("sys-config", "shared-key"));
-            CacheUtils.removeByKeys("sys-config", Set.of("shared-key"));
-            assertNull(monitor.getCacheValue("sys-config", "shared-key"));
-            assertEquals("general", monitor.getCacheValue("sys-cache", "shared-key"));
+            assertArrayEquals(new String[] {"sys-dict"}, monitor.getCacheNames());
+            assertThrows(com.gas.common.exception.ServiceException.class, () -> monitor.getCacheKeys("shiro-activeSessionCache"));
+            assertThrows(com.gas.common.exception.ServiceException.class, () -> monitor.getCacheValue("sys-config", "shared-key"));
+            assertThrows(com.gas.common.exception.ServiceException.class, () -> monitor.clearCacheName("sys-userCache"));
+            monitor.clearAll();
+            assertEquals("general", CacheUtils.get("sys-cache", "shared-key"));
         }
     }
 

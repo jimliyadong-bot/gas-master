@@ -18,6 +18,8 @@ public interface SysUserOnlineMapper
      */
     public SysUserOnline selectOnlineById(String sessionId);
 
+    List<SysUserOnline> selectOnlineByManagementIds(List<String> managementIds);
+
     public SysUserOnline selectOnlineByIdForUpdate(String sessionId);
 
     public int insertOnline(SysUserOnline online);

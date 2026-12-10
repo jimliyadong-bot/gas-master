@@ -52,7 +52,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 				AND p.paid_at &gt;= #{params.beginDate}
 			</if>
 			<if test="params.endDate != null and params.endDate != ''">
-				AND p.paid_at &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)
+				AND p.paid_at &lt;= #{params.endDate}
 			</if>
 		</where>
 		order by p.paid_at desc, p.payment_id desc

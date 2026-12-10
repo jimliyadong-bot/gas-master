@@ -66,7 +66,7 @@ class GasH5IdentityU4MigrationTest {
         for(int i=0;i<expected.size();i++)assertEquals(expected.get(i),candidates.get(i).get("review_status"));
         assertEquals(301L,((Number)candidates.get(0).get("candidate_h5_member_id")).longValue());
         assertEquals(0L,f.jdbc.queryForObject("select count(*) from gas_h5_identity_binding",Long.class));
-        var repo=new H5IdentityRepository(f.source);var sessions=proxy(new H5IdentitySessions(repo,new H5IdentityGate(repo,true),mock(IWxApiService.class)),new DataSourceTransactionManager(f.source));
+        var repo=new H5IdentityRepository(f.source);var manager=new DataSourceTransactionManager(f.source);var sessions=proxy(new H5IdentitySessions(repo,new H5IdentityGate(repo,true),mock(IWxApiService.class),manager),manager);
         assertEquals("MEMBER",sessions.refresh(301,1).role());assertEquals("MEMBER",sessions.refresh(101,1).role());
         // Explicit owned review decision records history correspondence only, never copies a role.
         f.jdbc.update("insert into gas_h5_legacy_staff_map(legacy_user_id,legacy_binding_id,member_id,mapping_status,evidence_hash,verified_by,verified_at,reason) values(101,1,301,'VERIFIED',repeat('a',64),900,now(),'owned approved mapping')");
@@ -78,7 +78,7 @@ class GasH5IdentityU4MigrationTest {
         f=new H5IdentityU4Fixture(env);f.member(601,true);
         var repo=new H5IdentityRepository(f.source);var gate=new H5IdentityGate(repo,true);var manager=new DataSourceTransactionManager(f.source);
         var auth=mock(H5IdentityAuthorizer.class);when(auth.require(any(String[].class))).thenReturn(new H5Identity.Authorization(900,"owned",null));
-        var admin=proxy(new H5IdentityAdminService(repo,auth,gate),manager);var sessions=proxy(new H5IdentitySessions(repo,gate,mock(IWxApiService.class)),manager);
+        var admin=proxy(new H5IdentityAdminService(repo,auth,gate),manager);var sessions=proxy(new H5IdentitySessions(repo,gate,mock(IWxApiService.class),manager),manager);
         f.jdbc.update("insert into gas_station(station_id,station_code,station_name,buyer_id,dept_id,qr_token,status,del_flag) values(1,'u4','u4',1,10,'u4','0','0')");
         admin.change(new H5Identity.Command(601,1,"BIND",1L,"STAFF","owned",UUID.randomUUID().toString()),900);
         assertEquals("STAFF",sessions.refresh(601,2).role());

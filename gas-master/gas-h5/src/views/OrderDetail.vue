@@ -82,11 +82,12 @@
       </details>
 
       <div class="pad" v-if="order.status === 'WAIT_CONFIRM'">
-        <van-button round block type="primary" :disabled="!!fatal" :loading="paying" @click="onConfirm">{{ order.rehearsal ? '确认演练订单' : '确认订单并去支付' }}</van-button>
+        <van-button round block type="primary" :disabled="!!fatal" :loading="paying" @click="onConfirm">{{ order.rehearsal ? '确认演练订单' : (order.realPaymentAvailable ? '确认订单并去支付' : '确认订单') }}</van-button>
         <van-button round block plain type="danger" :disabled="paying || !!fatal" @click="onReject">拒绝代下单</van-button>
       </div>
       <div class="pad" v-if="order.status === 'WAIT_PAY'">
-        <van-button round block type="primary" :disabled="!!fatal" :loading="paying" @click="onPay">{{ order.rehearsal ? '演练确认（不扣款）' : '继续支付' }}</van-button>
+        <p v-if="!order.rehearsal && !order.realPaymentAvailable" role="status">线上支付暂未开放，订单到期后自动关闭。<van-button size="small" plain @click="loadOrder()">刷新状态</van-button></p>
+        <van-button v-else round block type="primary" :disabled="!!fatal" :loading="paying" @click="onPay">{{ order.rehearsal ? '演练确认（不扣款）' : '继续支付' }}</van-button>
       </div>
       <details v-if="['PAID', 'REFUNDING', 'REFUNDED'].includes(order.status)"
                :key="'refund-' + order.orderNo" class="refund-panel disclosure-card">
@@ -252,7 +253,7 @@ async function loadOrder() {
     if (!unmounted && sequence === orderRequestSequence) orderLoading.value = false
   }
   if (unmounted || sequence !== orderRequestSequence) return
-  order.value = res.data
+  order.value = { ...res.data, realPaymentAvailable: res.realPaymentAvailable === true }
   if (['PAID', 'REFUNDING', 'REFUNDED'].includes(order.value.status)) await inspectRefund(sequence)
   if (unmounted || sequence !== orderRequestSequence || !order.value) return
   if (canShowCode.value) {
@@ -453,9 +454,10 @@ async function onConfirm() {
       throw error
     }
     if (!operation.current()) return
-    order.value = confirmed.data
+    order.value = { ...confirmed.data, realPaymentAvailable: confirmed.realPaymentAvailable === true }
     coupons.value = []
     selectedCouponId.value = null
+    if (!order.value.rehearsal && !order.value.realPaymentAvailable) return
     if (!await confirmDialog(order.value.rehearsal ? '确认本次演练？收款为零。' : `原价 ¥${order.value.orderAmount}，优惠 ¥${order.value.discountAmount}，确认支付 ¥${order.value.payAmount}？`)) {
       if (operation.current()) await loadOrder()
       return
@@ -489,7 +491,7 @@ async function onReject() {
 }
 
 async function onPay() {
-  if (unmounted || fatal.value || paying.value || order.value?.status !== 'WAIT_PAY') return
+  if (unmounted || fatal.value || paying.value || order.value?.status !== 'WAIT_PAY' || (!order.value.rehearsal && !order.value.realPaymentAvailable)) return
   const operation = beginPayment()
   try {
     const res = await payOrder(operation.orderNo, identity)
@@ -519,7 +521,7 @@ function beginPayment() {
 }
 
 async function pollWaitPay() {
-  if (unmounted || order.value?.status !== 'WAIT_PAY') return
+  if (unmounted || order.value?.status !== 'WAIT_PAY' || (!order.value.rehearsal && !order.value.realPaymentAvailable)) return
   try { await loadOrder() } catch (e) { /* 保留当前页面，下轮继续 */ }
   if (!unmounted && order.value?.status === 'WAIT_PAY') pollTimer = setTimeout(pollWaitPay, 3000)
 }
@@ -528,7 +530,7 @@ onMounted(async () => {
   window.addEventListener('storage', storageChanged)
   await loadOrder()
   // 待支付订单：支付完成跳回后串行轮询，避免请求重叠
-  if (order.value?.status === 'WAIT_PAY') pollTimer = setTimeout(pollWaitPay, 3000)
+  if (order.value?.status === 'WAIT_PAY' && (order.value.rehearsal || order.value.realPaymentAvailable)) pollTimer = setTimeout(pollWaitPay, 3000)
 })
 
 onUnmounted(() => {

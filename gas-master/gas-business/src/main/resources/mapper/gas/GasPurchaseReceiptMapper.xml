@@ -42,7 +42,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		<where>
             <if test="params.m5StationScope != null">AND r.station_id = #{params.m5StationScope}</if>
             <if test="params.beginDate != null and params.beginDate != ''">AND r.received_at &gt;= #{params.beginDate}</if>
-            <if test="params.endDate != null and params.endDate != ''">AND r.received_at &lt; DATE_ADD(#{params.endDate}, INTERVAL 1 DAY)</if>
+            <if test="params.endDate != null and params.endDate != ''">AND r.received_at &lt;= concat(#{params.endDate}, ' 23:59:59.999999')</if>
 			<if test="batchId != null and batchId != 0">
 				AND r.batch_id = #{batchId}
 			</if>

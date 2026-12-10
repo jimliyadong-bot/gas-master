@@ -36,6 +36,8 @@ public class GasPurchaseReceiptController extends BaseController
 {
     private String prefix = "gas/purchase/receipt";
 
+    @Autowired private AdminWriteRequests writeRequests;
+
     @Autowired
     private IGasPurchaseReceiptService receiptService;
 
@@ -97,11 +99,15 @@ public class GasPurchaseReceiptController extends BaseController
     @PostMapping("/add")
     @ResponseBody
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public AjaxResult addSave(@Validated GasPurchaseReceipt receipt)
+    public AjaxResult addSave(@Validated GasPurchaseReceipt receipt, String requestId)
     {
         records.batch(receipt.getBatchId(), true, "gas:receipt:list", "gas:receipt:add");
         receipt.setCreateBy(getLoginName());
-        inventoryService.receive(receipt);
-        return success(String.format("入库成功：站点库存池累计入库已增加 %s", receipt.getQty()));
+        long id = writeRequests.execute(getUserId(), "RECEIPT", requestId,
+                () -> inventoryService.receive(receipt).getReceiptId(),
+                receipt.getBatchId(), receipt.getQty(), receipt.getReceivedAt(), receipt.getRemark());
+        AjaxResult result = success("到货登记成功");
+        result.put("receiptId", id);
+        return result;
     }
 }

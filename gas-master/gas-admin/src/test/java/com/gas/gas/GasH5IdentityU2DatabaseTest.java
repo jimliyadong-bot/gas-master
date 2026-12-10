@@ -32,7 +32,7 @@ class GasH5IdentityU2DatabaseTest {
         auth=mock(H5IdentityAuthorizer.class);when(auth.require(any(String[].class))).thenReturn(new Authorization(1,"root",null));
         var gate=new H5IdentityGate(repo,true);var manager=new DataSourceTransactionManager(f.source);tx=new TransactionTemplate(manager);
         service=proxy(new H5IdentityAdminService(repo,auth,gate),manager);
-        wx=mock(IWxApiService.class);sessions=proxy(new H5IdentitySessions(repo,gate,wx),manager);
+        wx=mock(IWxApiService.class);sessions=proxy(new H5IdentitySessions(repo,gate,wx,manager),manager);
     }
     @SuppressWarnings("unchecked") static <T>T proxy(T bean,DataSourceTransactionManager manager){
         ProxyFactory factory=new ProxyFactory(bean);factory.setProxyTargetClass(true);

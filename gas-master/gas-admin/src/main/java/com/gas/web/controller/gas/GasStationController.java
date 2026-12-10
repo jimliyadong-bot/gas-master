@@ -35,6 +35,8 @@ import jakarta.servlet.http.HttpServletResponse;
 @RequestMapping("/gas/station")
 public class GasStationController extends BaseController
 {
+    @Autowired private GasStationAccess access;
+
     private String prefix = "gas/station";
 
     @Autowired
@@ -47,6 +49,7 @@ public class GasStationController extends BaseController
     @GetMapping()
     public String station()
     {
+        access.scopedStationId("gas:station:list");
         return prefix + "/station";
     }
 
@@ -55,6 +58,8 @@ public class GasStationController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasStation station)
     {
+        Long scope = access.scopedStationId("gas:station:list");
+        if (scope != null) station.setStationId(scope);
         startPage();
         List<GasStation> list = stationService.selectStationList(station);
         return getDataTable(list);
@@ -66,17 +71,21 @@ public class GasStationController extends BaseController
     @ResponseBody
     public AjaxResult export(GasStation station)
     {
-        List<GasStation> list = stationService.selectStationList(station);
+        Long scope = access.scopedStationId("gas:station:list", "gas:station:export");
+        if (scope != null) station.setStationId(scope);
+        List<GasStation> list = GasManagementSupport.exportRows(() -> stationService.selectStationList(station));
         ExcelUtil<GasStation> util = new ExcelUtil<GasStation>(GasStation.class);
         return util.exportExcel(list, "站点数据");
     }
 
     @Log(title = "站点管理", businessType = BusinessType.DELETE)
     @RequiresPermissions("gas:station:remove")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/remove")
     @ResponseBody
     public AjaxResult remove(String ids)
     {
+        access.requireGlobal("gas:station:remove");
         if (StringUtils.isEmpty(ids))
         {
             return error("请选择要删除的站点");
@@ -91,16 +100,19 @@ public class GasStationController extends BaseController
     @GetMapping("/add")
     public String add(ModelMap mmap)
     {
+        access.requireGlobal("gas:station:add");
         mmap.put("buyers", activeBuyers());
         return prefix + "/add";
     }
 
     @Log(title = "站点管理", businessType = BusinessType.INSERT)
     @RequiresPermissions("gas:station:add")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/add")
     @ResponseBody
     public AjaxResult addSave(@Validated GasStation station)
     {
+        access.requireGlobal("gas:station:add");
         if (!stationService.checkStationCodeUnique(station))
         {
             return error("新增站点'" + station.getStationName() + "'失败，站点编码已存在");
@@ -116,6 +128,7 @@ public class GasStationController extends BaseController
     @GetMapping("/edit/{stationId}")
     public String edit(@PathVariable("stationId") Long stationId, ModelMap mmap)
     {
+        access.requireGlobal("gas:station:edit");
         mmap.put("station", stationService.selectStationById(stationId));
         mmap.put("buyers", activeBuyers());
         return prefix + "/edit";
@@ -123,10 +136,12 @@ public class GasStationController extends BaseController
 
     @Log(title = "站点管理", businessType = BusinessType.UPDATE)
     @RequiresPermissions("gas:station:edit")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/edit")
     @ResponseBody
     public AjaxResult editSave(@Validated GasStation station)
     {
+        access.requireGlobal("gas:station:edit");
         if (!stationService.checkStationCodeUnique(station))
         {
             return error("修改站点'" + station.getStationName() + "'失败，站点编码已存在");
@@ -142,6 +157,7 @@ public class GasStationController extends BaseController
     @GetMapping("/qrcode/{stationId}")
     public void qrcode(@PathVariable("stationId") Long stationId, HttpServletResponse response) throws IOException
     {
+        access.requireStation(stationId, "gas:station:list");
         GasStation station = stationService.selectStationById(stationId);
         if (station == null)
         {
@@ -164,6 +180,8 @@ public class GasStationController extends BaseController
     @ResponseBody
     public boolean checkStationCodeUnique(GasStation station)
     {
+        if (!access.allowsGlobal("gas:station:add") && !access.allowsGlobal("gas:station:edit"))
+            access.requireGlobal("gas:station:list");
         return stationService.checkStationCodeUnique(station);
     }
 

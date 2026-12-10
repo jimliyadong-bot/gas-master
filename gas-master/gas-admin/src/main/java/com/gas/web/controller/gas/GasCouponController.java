@@ -28,6 +28,8 @@ import com.gas.gas.service.IGasCouponTemplateService;
 public class GasCouponController extends BaseController
 {
     private static final String PREFIX = "gas/coupon";
+    @Autowired private AdminWriteRequests writeRequests;
+
     @Autowired
     private IGasCouponTemplateService templateService;
     @Autowired
@@ -106,11 +108,14 @@ public class GasCouponController extends BaseController
     @RequiresPermissions("gas:coupon:grant")
     @PostMapping("/grant")
     @ResponseBody
-    public AjaxResult grantSave(Long templateId, Long memberId, String phone)
+    @org.springframework.transaction.annotation.Transactional
+    public AjaxResult grantSave(Long templateId, Long memberId, String phone, String requestId)
     {
-        GasCoupon coupon = couponService.issue(templateId, memberId, phone, getLoginName());
+        long couponId = writeRequests.execute(getUserId(), "COUPON", requestId,
+                () -> couponService.issue(templateId, memberId, phone, getLoginName()).getCouponId(),
+                templateId, memberId, phone == null ? null : phone.trim());
         AjaxResult result = success("发放成功");
-        result.put("couponId", coupon.getCouponId());
+        result.put("couponId", couponId);
         return result;
     }
 

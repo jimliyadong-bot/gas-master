@@ -372,7 +372,7 @@ class GasRedisSessionConcurrencyTest
         {
             shiro.when(ShiroUtils::getSessionId).thenReturn("another-admin");
             spring.when(() -> SpringUtils.getBean(com.gas.common.core.cache.SessionRegistry.class)).thenReturn(first.cache);
-            assertEquals(0, controller.batchForceLogout(id.toString()).get("code"));
+            assertEquals(0, controller.batchForceLogout(org.apache.commons.codec.digest.DigestUtils.sha256Hex(id.toString())).get("code"));
         }
         first.dao.drain(); assertLoggedOut(id);
     }

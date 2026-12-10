@@ -32,13 +32,13 @@
 			</div>
 
 			<div class="btn-group-sm" id="toolbar" role="group">
-				<a class="btn btn-success" onclick="$.operate.add()" shiro:hasPermission="gas:station:add">
+				<a class="btn btn-success" onclick="$.operate.add()" th:if="${@gasStationAccess.allowsGlobal('gas:station:add')}">
 					<i class="fa fa-plus"></i> 新增
 				</a>
-				<a class="btn btn-primary single disabled" onclick="$.operate.edit()" shiro:hasPermission="gas:station:edit">
+				<a class="btn btn-primary single disabled" onclick="$.operate.edit()" th:if="${@gasStationAccess.allowsGlobal('gas:station:edit')}">
 					<i class="fa fa-edit"></i> 修改
 				</a>
-				<a class="btn btn-danger multiple disabled" onclick="$.operate.removeAll()" shiro:hasPermission="gas:station:remove">
+				<a class="btn btn-danger multiple disabled" onclick="$.operate.removeAll()" th:if="${@gasStationAccess.allowsGlobal('gas:station:remove')}">
 					<i class="fa fa-remove"></i> 删除
 				</a>
 				<a class="btn btn-warning" onclick="$.table.exportExcel()" shiro:hasPermission="gas:station:export">
@@ -53,8 +53,8 @@
 	</div>
 	<th:block th:include="include :: footer" />
 	<script th:inline="javascript">
-		var editFlag = [[${@permission.hasPermi('gas:station:edit')}]];
-		var removeFlag = [[${@permission.hasPermi('gas:station:remove')}]];
+		var editFlag = [[${@gasStationAccess.allowsGlobal('gas:station:edit') ? '' : 'hidden'}]];
+		var removeFlag = [[${@gasStationAccess.allowsGlobal('gas:station:remove') ? '' : 'hidden'}]];
 		var datas = [[${@dict.getType('sys_normal_disable')}]];
 		var prefix = ctx + "gas/station";
 

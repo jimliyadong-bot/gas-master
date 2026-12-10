@@ -12,10 +12,25 @@ import static com.gas.gas.identity.H5Identity.*;
 @Transactional(isolation=Isolation.READ_COMMITTED)
 public class H5IdentitySessions {
     private final H5IdentityRepository repo;private final H5IdentityGate gate;private final IWxApiService wx;
-    public H5IdentitySessions(H5IdentityRepository repo,H5IdentityGate gate,IWxApiService wx){this.repo=repo;this.gate=gate;this.wx=wx;}
+    private final org.springframework.transaction.support.TransactionTemplate loginTransaction;
+
+    public H5IdentitySessions(H5IdentityRepository repo, H5IdentityGate gate, IWxApiService wx,
+                              org.springframework.transaction.PlatformTransactionManager manager) {
+        this.repo = repo;
+        this.gate = gate;
+        this.wx = wx;
+        loginTransaction = new org.springframework.transaction.support.TransactionTemplate(manager);
+        loginTransaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+    }
+    @Transactional(propagation=Propagation.NEVER)
     public Principal loginByCode(String code){
         gate.active();String openid=wx.getOpenidByCode(code);
         require(openid!=null && !openid.isBlank() && openid.length()<=64,"微信身份无效");
+        return loginTransaction.execute(status -> loginVerified(openid));
+    }
+
+    private Principal loginVerified(String openid) {
+        gate.active();
         Member member=repo.byOpenid(openid);
         if(member==null){
             try{repo.register(openid);}catch(DuplicateKeyException concurrent){/* Unique openid; current read below. */}

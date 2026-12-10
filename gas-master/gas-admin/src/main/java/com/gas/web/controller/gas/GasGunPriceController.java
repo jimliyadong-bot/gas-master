@@ -15,7 +15,6 @@ import com.gas.common.annotation.Log;
 import com.gas.common.core.controller.BaseController;
 import com.gas.common.core.domain.AjaxResult;
 import com.gas.common.core.page.TableDataInfo;
-import com.gas.common.core.text.Convert;
 import com.gas.common.enums.BusinessType;
 import com.gas.common.utils.DateUtils;
 import com.gas.common.utils.StringUtils;
@@ -33,6 +32,8 @@ import com.gas.gas.service.IGasGunService;
 @RequestMapping("/gas/price")
 public class GasGunPriceController extends BaseController
 {
+    @Autowired private GasStationAccess access;
+
     private String prefix = "gas/price";
 
     @Autowired
@@ -45,8 +46,10 @@ public class GasGunPriceController extends BaseController
     @GetMapping()
     public String price(ModelMap mmap)
     {
+        Long scope = access.scopedStationId("gas:price:list");
         // 供筛选用的正常站点与枪列表
         GasGun query = new GasGun();
+        query.setStationId(scope);
         query.setStatus("0");
         mmap.put("guns", gunService.selectGunList(query));
         return prefix + "/price";
@@ -57,6 +60,8 @@ public class GasGunPriceController extends BaseController
     @ResponseBody
     public TableDataInfo list(GasGunPrice price)
     {
+        Long scope = access.scopedStationId("gas:price:list");
+        if (scope != null) price.setStationId(scope);
         startPage();
         List<GasGunPrice> list = priceService.selectPriceList(price);
         return getDataTable(list);
@@ -64,15 +69,23 @@ public class GasGunPriceController extends BaseController
 
     @Log(title = "枪价管理", businessType = BusinessType.DELETE)
     @RequiresPermissions("gas:price:remove")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/remove")
     @ResponseBody
     public AjaxResult remove(String ids)
     {
+        Long scope = access.scopedStationId("gas:price:remove");
         if (StringUtils.isEmpty(ids))
         {
             return error("请选择要删除的价格记录");
         }
-        return toAjax(priceService.deletePriceByIds(Convert.toLongArray(ids)));
+        Long[] targets = GasManagementSupport.ids(ids);
+        for (Long id : targets)
+        {
+            GasGunPrice price = priceService.selectPriceById(id);
+            GasStationAccess.check(scope, price == null ? null : price.getStationId());
+        }
+        return toAjax(priceService.deletePriceByIds(targets));
     }
 
     /**
@@ -83,6 +96,7 @@ public class GasGunPriceController extends BaseController
     public String add(ModelMap mmap)
     {
         GasGun query = new GasGun();
+        query.setStationId(access.scopedStationId("gas:price:add"));
         query.setStatus("0");
         mmap.put("guns", gunService.selectGunList(query));
         mmap.put("now", DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, new Date()));
@@ -91,10 +105,13 @@ public class GasGunPriceController extends BaseController
 
     @Log(title = "枪价管理", businessType = BusinessType.INSERT)
     @RequiresPermissions("gas:price:add")
+    @org.springframework.transaction.annotation.Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     @PostMapping("/add")
     @ResponseBody
     public AjaxResult addSave(@Validated GasGunPrice price)
     {
+        GasGun gun = gunService.selectGunById(price.getGunId());
+        access.requireStation(gun == null ? null : gun.getStationId(), "gas:price:add");
         price.setCreateBy(getLoginName());
         return toAjax(priceService.insertPrice(price));
     }

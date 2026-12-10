@@ -5,6 +5,7 @@ import { exchangeWxCode, goAuth } from '../api/request'
 const routes = [
   { path: '/', redirect: '/index' },
   { path: '/index', name: 'index', component: () => import('../views/Index.vue'), meta: { public: true } },
+  { path: '/oauth-error', name: 'oauthError', component: () => import('../views/OAuthError.vue'), meta: { public: true } },
   { path: '/bind', name: 'bind', component: () => import('../views/BindPhone.vue') },
   { path: '/mine', name: 'mine', component: () => import('../views/Mine.vue') },
   { path: '/staff/bind', name: 'staffBind', component: () => import('../views/StaffBind.vue') },
@@ -39,10 +40,13 @@ router.beforeEach(async (to, from) => {
       delete query.h5_code
       return { path: to.path, query, replace: true }
     } catch (e) {
-      goAuth(to.path)
-      return false
+      const query = { ...to.query }
+      delete query.h5_code
+      const target = router.resolve({ path: to.path, query }).fullPath
+      return { name: 'oauthError', query: { target }, replace: true }
     }
   }
+  if (to.query.oauth_error) return { name: 'oauthError', query: { target: '/index' }, replace: true }
   // Printed station QR codes use /?station=...; keep the existing direct route too.
   if (to.name === 'index' && typeof to.query.station === 'string' && to.query.station.trim()) {
     return { name: 'station', params: { code: to.query.station.trim() }, replace: true }

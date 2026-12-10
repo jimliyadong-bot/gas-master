@@ -6,6 +6,7 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<resultMap type="SysUserOnline" id="SysUserOnlineResult">
 		<id     property="sessionId"         column="sessionId"         />
+		<result property="managementId" column="managementId" />
 		<result property="loginName"         column="login_name"        />
 		<result property="deptName"          column="dept_name"         />
 		<result property="ipaddr"            column="ipaddr"            />
@@ -29,7 +30,13 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where sessionId = #{sessionId}
 	</select>
 
-	<select id="selectOnlineByIdForUpdate" parameterType="String" resultMap="SysUserOnlineResult">
+	<select id="selectOnlineByManagementIds" resultMap="SysUserOnlineResult">
+        select sessionId, login_name from sys_user_online
+        where login_name is not null and sha2(sessionId, 256) in
+        <foreach collection="list" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectOnlineByIdForUpdate" parameterType="String" resultMap="SysUserOnlineResult">
         <include refid="selectOnlineVo"/> where sessionId = #{sessionId} for update
     </select>
 
@@ -54,7 +61,9 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
  	</delete>
  	
  	<select id="selectUserOnlineList" parameterType="SysUserOnline" resultMap="SysUserOnlineResult">
-		<include refid="selectOnlineVo"/>
+		select sha2(sessionId, 256) as managementId, login_name, dept_name, ipaddr, login_location,
+               browser, os, status, start_timestamp, last_access_time, expire_time
+        from sys_user_online
 		<where>
             login_name is not null
 			<if test="ipaddr != null and ipaddr != ''">
