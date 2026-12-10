@@ -573,13 +573,13 @@ function _stopIt(e) {
 }
 
 /** 设置全局ajax处理 */
+$.ajaxPrefilter(function (settings, originalOptions, xhr) {
+    if (settings.crossDomain || /^(GET|HEAD|OPTIONS)$/i.test(settings.type)) return;
+    var token = $('meta[name=csrf-token]').attr('content');
+    if (token) xhr.setRequestHeader("X-CSRF-Token", token);
+});
+
 $.ajaxSetup({
-    beforeSend: function (xhr, settings) {
-        var csrftoken = $('meta[name=csrf-token]').attr('content')
-        if (($.common.equalsIgnoreCase(settings.type, "POST"))) {
-            xhr.setRequestHeader("X-CSRF-Token", csrftoken)
-        }
-    },
     complete: function(XMLHttpRequest, textStatus) {
         if (textStatus == 'timeout') {
             $.modal.alertWarning("服务器超时，请稍后再试！");

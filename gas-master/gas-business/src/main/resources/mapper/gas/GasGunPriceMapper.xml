@@ -62,32 +62,24 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		order by p.effective_from desc limit 1
 	</select>
 
-	<!-- 链尾开口价（effective_to 为空的最新一条，可能是当前生效价，也可能是预置的未来价）；调价与删除据此维护价格链 -->
-	<select id="selectLatestPriceByGunId" parameterType="Long" resultMap="GasGunPriceResult">
-		<include refid="selectPriceVo"/>
-		where p.gun_id = #{gunId} and p.effective_to is null
-		order by p.effective_from desc limit 1
-	</select>
+    <select id="selectPriceByIdForUpdate" resultMap="GasGunPriceResult" useCache="false" flushCache="true">
+        select * from gas_gun_price where price_id = #{priceId} for update
+    </select>
 
-	<update id="closeCurrentPrice">
-		update gas_gun_price set effective_to = #{effectiveTo}
-		where gun_id = #{gunId} and effective_to is null
-	</update>
+    <select id="selectLatestPricesForUpdate" resultMap="GasGunPriceResult" useCache="false" flushCache="true">
+        select * from gas_gun_price where gun_id = #{gunId}
+        order by effective_from desc, price_id desc limit 2 for update
+    </select>
 
-	<select id="selectPrevPrice" resultMap="GasGunPriceResult">
-		<include refid="selectPriceVo"/>
-		where p.gun_id = #{gunId} and p.effective_from &lt; #{effectiveFrom}
-		order by p.effective_from desc limit 1
-	</select>
+    <update id="closePrice">
+        update gas_gun_price set effective_to = #{effectiveTo}
+        where price_id = #{priceId} and effective_to is null and effective_from &lt; #{effectiveTo}
+    </update>
 
-	<select id="countNewerPrices" resultType="int">
-		select count(1) from gas_gun_price
-		where gun_id = #{gunId} and effective_from &gt; #{effectiveFrom}
-	</select>
-
-	<update id="reopenPriceById" parameterType="Long">
-		update gas_gun_price set effective_to = null where price_id = #{priceId}
-	</update>
+    <update id="reopenPrice">
+        update gas_gun_price set effective_to = null
+        where price_id = #{priceId} and effective_to = #{effectiveTo}
+    </update>
 
 	<insert id="insertPrice" parameterType="GasGunPrice" useGeneratedKeys="true" keyProperty="priceId">
 		insert into gas_gun_price(

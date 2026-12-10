@@ -81,6 +81,7 @@ public class H5StaffServiceImpl implements IH5StaffService
         result.put("staffName", staff.displayName());
         result.put("role", user.getRole());
         result.put("activeShift", active);
+        result.put("rehearsal", orderMapper.isRehearsalDatabase());
         result.put("myShift", active != null && user.owns(active));
         return result;
     }
@@ -102,8 +103,8 @@ public class H5StaffServiceImpl implements IH5StaffService
         }
         GasDynamicToken dynamicToken = validToken(token, GasDynamicToken.TYPE_REDEEM);
         GasOrder order = orderMapper.selectOrderByIdForUpdate(dynamicToken.getRefId());
-        if (order == null || !GasOrder.STATUS_PAID.equals(order.getStatus()))
-            throw new ServiceException("订单不存在、未支付或已核销");
+        if (order == null || !order.canPresentRedeemCode() || !orderMapper.hasRedemptionEvidence(order))
+            throw new ServiceException("订单状态或原始收款凭据不支持核销");
         requireSameStation(user, order.getStationId());
         // The order lock serializes same-code exchanges and new-code issuance.
         previous = verifications.byDigest(digest);
@@ -129,7 +130,7 @@ public class H5StaffServiceImpl implements IH5StaffService
         context.setExpiresAt(new Date(context.getVerifiedAt().getTime() + minutes * 60_000L));
         context.setVerificationStatus("ACTIVE");
         if (verifications.insert(context) != 1) throw new ServiceException("核验记录写入失败");
-        insertLog(order.getOrderId(), "PAID", "PAID", "VERIFY", "STAFF",
+        insertLog(order.getOrderId(), order.getStatus(), order.getStatus(), "VERIFY", "STAFF",
                 user.operator(), "加气前核验；未执行实际消耗");
         return verificationView(order, context);
     }
@@ -170,7 +171,6 @@ public class H5StaffServiceImpl implements IH5StaffService
     public GasOrder redeem(H5User user, String verificationId, Long shiftId, BigDecimal actualVolume)
     {
         GasShift shift = shiftService.requireOwnActiveShift(user, shiftId);
-        requireActualVolume(actualVolume);
         if (verificationId == null || !verificationId.matches("[0-9a-f]{32}"))
             throw new ServiceException("请先扫码核验订单");
         var hint = verifications.find(verificationId);
@@ -178,15 +178,34 @@ public class H5StaffServiceImpl implements IH5StaffService
         GasOrder order = orderMapper.selectOrderByIdForUpdate(hint.getOrderId());
         var context = verifications.lock(verificationId);
         requireVerification(user, shift, order, context);
-        if ("COMPLETED".equals(context.getVerificationStatus()))
+        if (order.isRehearsal())
+        {
+            if (actualVolume == null || actualVolume.signum() != 0)
+                throw new ServiceException("演练核销仅接受零实际量");
+        }
+        else
+        {
+            requireActualVolume(actualVolume);
+        }
+        if (verificationCompleted(context))
         {
             if (context.getActualVolume().compareTo(actualVolume) != 0)
                 throw new ServiceException("该核验已按其他实际量完成，不可重复修改");
             return orderMapper.selectOrderById(order.getOrderId());
         }
-        if (verifications.complete(verificationId, actualVolume) != 1)
+        int completed = order.isRehearsal() ? verifications.completeRehearsal(verificationId)
+                : verifications.complete(verificationId, actualVolume);
+        if (completed != 1)
             throw new ServiceException("核验凭据已过期或失效，请重新扫码");
         String operator = user.operator();
+        if (order.isRehearsal())
+        {
+            if (orderMapper.completeRehearsal(order.getOrderId(), shift.getShiftId(), user.getMemberId(), shift.getStaffName()) != 1)
+                throw new ServiceException("演练核销状态已变更");
+            insertLog(order.getOrderId(), GasOrder.DRILL_READY, GasOrder.DRILL_DONE,
+                    "DRILL_REDEEM", "STAFF", operator, "演练完成，无实际加气");
+            return orderMapper.selectOrderById(order.getOrderId());
+        }
         inventoryService.consume(order.getOrderId(), order.getStationId(), order.getGasType(),
                 actualVolume, order.getEstVolume(), operator);
         if (orderMapper.completeH5Order(order.getOrderId(), actualVolume, shift.getShiftId(), user.getMemberId(), shift.getStaffName()) == 0)
@@ -237,14 +256,15 @@ public class H5StaffServiceImpl implements IH5StaffService
             throw new ServiceException("该枪未设置当前价格，暂不能下单");
         }
         BigDecimal estimatedQty = orderAmount.divide(price.getPrice(), 2, RoundingMode.HALF_UP);
-        inventoryService.checkOrderAvailable(station.getStationId(), gun.getGasType(), estimatedQty);
+        boolean rehearsal = orderMapper.isRehearsalDatabase();
+        if (!rehearsal) inventoryService.checkOrderAvailable(station.getStationId(), gun.getGasType(), estimatedQty);
         if (tokenMapper.markUsed(dynamicToken.getTokenId()) == 0)
         {
             throw new ServiceException("会员码已使用，请让司机刷新");
         }
 
         GasOrder order = new GasOrder();
-        order.setOrderNo(generateOrderNo());
+        order.setOrderNo(generateOrderNo(rehearsal));
         order.setSource(GasOrder.SOURCE_PROXY);
         order.setStatus(GasOrder.STATUS_WAIT_CONFIRM);
         order.setBuyerId(station.getBuyerId());
@@ -256,7 +276,7 @@ public class H5StaffServiceImpl implements IH5StaffService
         order.setUnitPrice(price.getPrice());
         order.setOrderAmount(orderAmount);
         order.setDiscountAmount(BigDecimal.ZERO);
-        order.setPayAmount(orderAmount);
+        order.setPayAmount(rehearsal ? BigDecimal.ZERO : orderAmount);
         order.setEstVolume(estimatedQty);
         order.setExpireAt(plusMinutes(Integer.parseInt(configService.selectConfigValue("order.waitConfirm.minutes", "10"))));
         order.setCreatedShiftId(shift.getShiftId());
@@ -286,15 +306,22 @@ public class H5StaffServiceImpl implements IH5StaffService
                 || !user.getMemberId().equals(context.getH5MemberId())
                 || !user.getBindingId().equals(context.getH5BindingId()) || !user.getAuthVersion().equals(context.getH5AuthVersion()) || !shift.getShiftId().equals(context.getShiftId()))
             throw new ServiceException("核验凭据不存在或不属于本站本人当班");
-        if ("COMPLETED".equals(context.getVerificationStatus()) && "COMPLETED".equals(order.getStatus())
+        if (!orderMapper.hasRedemptionEvidence(order))
+            throw new ServiceException("订单缺少可核对的核销凭据");
+        if (verificationCompleted(context) && (order.isRehearsal() ? GasOrder.DRILL_DONE : GasOrder.STATUS_COMPLETED).equals(order.getStatus())
                 && user.getMemberId().equals(order.getRedeemH5MemberId()) && shift.getShiftId().equals(order.getCompletedShiftId())
                 && context.getActualVolume() != null && order.getActualVolume() != null
                 && context.getActualVolume().compareTo(order.getActualVolume()) == 0)
             return; // Read-only receipt retry, never another inventory write.
-        if (!"ACTIVE".equals(context.getVerificationStatus()) || !"PAID".equals(order.getStatus())
+        if (!"ACTIVE".equals(context.getVerificationStatus()) || !order.canPresentRedeemCode()
                 || !context.getExpiresAt().after(new Date())
                 || verifications.invalidatingTransitions(order.getOrderId(), context.getStateLogId()) > 0)
             throw new ServiceException("核验凭据已过期或失效，请重新扫码");
+    }
+
+    private boolean verificationCompleted(com.gas.gas.domain.GasRedeemVerification context)
+    {
+        return "COMPLETED".equals(context.getVerificationStatus()) || GasOrder.DRILL_DONE.equals(context.getVerificationStatus());
     }
 
     private Map<String,Object> verificationView(GasOrder order, com.gas.gas.domain.GasRedeemVerification context)
@@ -371,6 +398,7 @@ public class H5StaffServiceImpl implements IH5StaffService
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderNo", order.getOrderNo());
         result.put("source", order.getSource());
+        result.put("rehearsal", order.isRehearsal());
         result.put("stationName", order.getStationName());
         result.put("gunNo", order.getGunNo());
         result.put("gasType", order.getGasType());
@@ -465,9 +493,9 @@ public class H5StaffServiceImpl implements IH5StaffService
         return "CNG".equals(gasType) ? "m³" : "kg";
     }
 
-    private static String generateOrderNo()
+    private static String generateOrderNo(boolean rehearsal)
     {
-        return "PO" + com.gas.common.utils.DateUtils.dateTimeNow("yyyyMMddHHmmss")
+        return (rehearsal ? "TRP" : "PO") + com.gas.common.utils.DateUtils.dateTimeNow("yyyyMMddHHmmss")
                 + String.format("%04d", new java.security.SecureRandom().nextInt(10000));
     }
 

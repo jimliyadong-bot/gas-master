@@ -186,6 +186,7 @@ public class InventoryReservationV2Service
         check(payments.size()==1);
         Payment p=payments.get(0);
         check(Objects.equals(p.orderId(),order.getOrderId()) && Objects.equals(p.merchantId(),order.getMerchantId()) && p.amount().compareTo(order.getPayAmount())==0);
+        check(orders.hasVerifiedPayment(order.getOrderId()));
         return p;
     }
     private void expected(GasOrder order)

@@ -1,6 +1,7 @@
 package com.gas.gas.service.impl;
 
 import java.util.List;
+import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,17 +48,19 @@ public class GasGunServiceImpl implements IGasGunService
     }
 
     @Override
+    @Transactional
     public int insertGun(GasGun gun)
     {
-        checkStationValid(gun.getStationId());
+        checkStationValid(gun.getStationId(), true);
         checkGunUniqueThrow(gun);
         return gunMapper.insertGun(gun);
     }
 
     @Override
+    @Transactional
     public int updateGun(GasGun gun)
     {
-        GasGun old = gunMapper.selectGunById(gun.getGunId());
+        GasGun old = gunMapper.selectGunByIdForUpdate(gun.getGunId());
         if (StringUtils.isNull(old))
         {
             throw new ServiceException("枪不存在或已被删除");
@@ -67,7 +70,12 @@ public class GasGunServiceImpl implements IGasGunService
         {
             throw new ServiceException("不允许更换枪的所属站点，如需调整请新建枪号");
         }
-        checkStationValid(old.getStationId());
+        // 气种决定价格和数量的单位。保持不可变，也保护正在下单的旧价格快照。
+        if (gun.getGasType() != null && !gun.getGasType().equals(old.getGasType()))
+        {
+            throw new ServiceException("不允许更换枪的气种，如需调整请停用旧枪并新建枪号、设置价格");
+        }
+        checkStationValid(old.getStationId(), false);
         checkGunUniqueThrow(gun);
         return gunMapper.updateGun(gun);
     }
@@ -76,6 +84,10 @@ public class GasGunServiceImpl implements IGasGunService
     @Transactional
     public int deleteGunByIds(Long[] gunIds)
     {
+        if (gunIds == null || gunIds.length == 0) return 0;
+        if (Arrays.stream(gunIds).anyMatch(id -> id == null || id <= 0)) throw new ServiceException("枪编号无效");
+        gunIds = Arrays.stream(gunIds).distinct().sorted().toArray(Long[]::new);
+        for (Long gunId : gunIds) gunMapper.selectGunByIdForUpdate(gunId);
         if (orderMapper.countByGunIds(gunIds) > 0)
         {
             throw new ServiceException("所选枪号已存在销售订单，只能停用，不能删除或清除价格历史");
@@ -99,13 +111,14 @@ public class GasGunServiceImpl implements IGasGunService
     /**
      * 校验所属站点存在且未停用（无数据库外键，服务层保证引用有效）
      */
-    private void checkStationValid(Long stationId)
+    private void checkStationValid(Long stationId, boolean lock)
     {
         if (StringUtils.isNull(stationId) || stationId.longValue() == 0L)
         {
             throw new ServiceException("所属站点不能为空");
         }
-        GasStation station = stationMapper.selectStationById(stationId);
+        GasStation station = lock ? stationMapper.selectStationByIdForUpdate(stationId)
+                : stationMapper.selectStationById(stationId);
         if (StringUtils.isNull(station))
         {
             throw new ServiceException("所属站点不存在或已被删除");

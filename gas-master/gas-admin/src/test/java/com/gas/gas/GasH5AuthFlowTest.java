@@ -7,13 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.gas.common.exception.ServiceException;
@@ -28,7 +26,6 @@ import com.gas.gas.mapper.GasStationMapper;
 import com.gas.gas.mapper.GasBuyerMapper;
 import com.gas.gas.service.IH5AuthService;
 import com.gas.gas.service.IH5SmsService;
-import com.gas.gas.service.IWxApiService;
 import com.gas.system.service.ISysRoleService;
 import com.gas.system.service.ISysUserService;
 import com.gas.common.core.domain.entity.SysUser;
@@ -45,20 +42,19 @@ import com.gas.common.core.domain.entity.SysUser;
  *
  * @author gas
  */
+@org.springframework.context.annotation.Import(OwnedChannelFixtures.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "spring.quartz.auto-startup=false",
-        "gas.h5.mock-mode=true" })
+        })
 @Transactional
 @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="GAS_ALLOW_DB_TESTS",matches="true")
 class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
 {
-    /** mock 模式下 openid = "MOCK-" + code，code 即模拟身份 */
-    private static final String MOCK_CODE = "JUNIT-USER";
-    private static final String MOCK_OPENID = "MOCK-JUNIT-USER";
+    private static final String CODE = "JUNIT-USER";
+    private static final String OPENID = "owned-JUNIT-USER";
     private static final String PHONE = "13800001111";
 
-    @Autowired
-    private IWxApiService wxApiService;
+    @Autowired private OwnedChannelFixtures.Inbox smsInbox;
 
     @Autowired
     private IH5AuthService authService;
@@ -122,16 +118,15 @@ class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
     @Test
     void testMockLoginAndTokenRoundtrip()
     {
-        assertTrue(wxApiService.isMockMode(), "mock 属性已生效");
 
-        H5User first = authService.loginByCode(MOCK_CODE);
+        H5User first = authService.loginByCode(CODE);
         assertEquals(H5User.ROLE_MEMBER, first.getRole());
         assertNotNull(first.getMemberId(), "首次登录自动建档");
-        assertEquals(MOCK_OPENID, first.getOpenid());
+        assertEquals(OPENID, first.getOpenid());
         assertTrue(!first.isPhoneBound(), "新会员未绑定手机号");
 
         // 幂等：同一 openid 再次登录返回同一会员
-        H5User second = authService.loginByCode(MOCK_CODE);
+        H5User second = authService.loginByCode(CODE);
         assertEquals(first.getMemberId(), second.getMemberId());
 
         // JWT 往返
@@ -150,21 +145,17 @@ class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
     @Test
     void testSmsCodeAndBindPhone()
     {
-        H5User user = authService.loginByCode(MOCK_CODE);
+        H5User user = authService.loginByCode(CODE);
         smsService.sendCode(PHONE, "127.0.0.1");
 
         // 60 秒内重发被拒
         ServiceException ex = assertThrows(ServiceException.class, () -> smsService.sendCode(PHONE, "127.0.0.1"));
         assertTrue(ex.getMessage().contains("频繁"));
 
-        // 错误验证码被拒
-        assertThrows(ServiceException.class, () -> smsService.verifyCode(PHONE, "000000"));
-
-        // 从内存缓存提取正确验证码（占位短信实现不外发明文）
-        Map<String, ?> cache = (Map<String, ?>) ReflectionTestUtils.getField(smsService, "codeCache");
-        Object entry = ((ConcurrentHashMap<?, ?>) cache).get(PHONE);
-        String code = (String) ReflectionTestUtils.getField(entry, "code");
-
+        String code = smsInbox.received(PHONE);
+        assertNotNull(code);
+        String wrong = "000000".equals(code) ? "999999" : "000000";
+        assertThrows(ServiceException.class, () -> smsService.verifyCode(PHONE, wrong));
         smsService.verifyCode(PHONE, code);
         // 验证通过即作废：同码二次校验必须失败
         assertThrows(ServiceException.class, () -> smsService.verifyCode(PHONE, code));
@@ -187,7 +178,7 @@ class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
     @Test
     void testBindPhoneOccupied()
     {
-        H5User a = authService.loginByCode(MOCK_CODE);
+        H5User a = authService.loginByCode(CODE);
 
         // 另一个 openid 的会员先占用手机号（mock 模式下不同 code = 不同用户）
         H5User b = authService.loginByCode("OTHER-JUNIT-USER");
@@ -211,7 +202,7 @@ class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
         Long stationId = ids[1];
 
         // 先以会员身份登录（未绑定员工）
-        H5User member = authService.loginByCode(MOCK_CODE);
+        H5User member = authService.loginByCode(CODE);
         assertEquals(H5User.ROLE_MEMBER, member.getRole());
 
         // 绑定员工
@@ -222,7 +213,7 @@ class GasH5AuthFlowTest extends M2LocalAccountingTestSupport
         assertEquals(stationId, staff.getStationId(), "站点由用户部门反查");
 
         // 绑定后再次登录 → 员工身份优先
-        H5User relogin = authService.loginByCode(MOCK_CODE);
+        H5User relogin = authService.loginByCode(CODE);
         assertEquals(H5User.ROLE_STAFF, relogin.getRole());
 
         // 员工 JWT 往返

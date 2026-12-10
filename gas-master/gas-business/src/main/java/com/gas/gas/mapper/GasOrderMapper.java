@@ -83,4 +83,13 @@ public interface GasOrderMapper
     public List<Map<String, Object>> selectShiftSummary(@Param("shiftId") Long shiftId);
     int completeH5Order(@Param("orderId") Long orderId,@Param("actualVolume") java.math.BigDecimal actualVolume,
         @Param("shiftId") Long shiftId,@Param("memberId") Long memberId,@Param("staffName") String staffName);
+    boolean isRehearsalDatabase();
+    boolean hasVerifiedPayment(@Param("orderId") Long orderId);
+    default boolean hasRedemptionEvidence(GasOrder order) {
+        return order.isRehearsal() ? isRehearsalDatabase() : hasVerifiedPayment(order.getOrderId());
+    }
+
+    int confirmRehearsal(@Param("orderId") Long orderId);
+    int completeRehearsal(@Param("orderId") Long orderId, @Param("shiftId") Long shiftId,
+            @Param("memberId") Long memberId, @Param("staffName") String staffName);
 }

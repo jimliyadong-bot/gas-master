@@ -5,7 +5,7 @@ public interface ISmsSender {
     /** bizType/templateCode are internal aliases; a real adapter maps approved templates explicitly. */
     SmsSendResult sendDetailed(String phone, String templateCode, String paramsJson, String bizType);
 
-    /** Legacy reminder caller; true means mock processing or provider acceptance, not delivery. */
+    /** Legacy reminder caller; true means provider acceptance, not delivery. */
     default boolean send(String phone, String templateCode, String paramsJson, String bizType) {
         return sendDetailed(phone, templateCode, paramsJson, bizType).successful();
     }

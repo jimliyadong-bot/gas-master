@@ -35,6 +35,7 @@ class GasM4RefundInventoryTest {
         order.setOrderAmount(n("100"));order.setUnitPrice(n("2"));order.setEstVolume(n("50"));order.setPayAmount(n("88"));order.setStatus("REFUNDING");
         pool.setPoolId(5L);pool.setStationId(2L);pool.setBuyerId(3L);pool.setGasType("CNG");pool.setReserved(n("60"));
         when(orders.selectOrderByIdForUpdate(1L)).thenReturn(order);when(pools.selectPoolForUpdate(2L,"CNG")).thenReturn(pool);
+        when(orders.hasVerifiedPayment(1L)).thenReturn(true);
         when(accounting.lockSuccessfulPayments(1L)).thenReturn(List.of(new Payment(6L,1L,4L,n("88"))));
         task("PENDING");when(accounting.pauseTaskForRefund(1L)).thenReturn(1);when(accounting.resumeTaskAfterRefund(1L)).thenReturn(1);
         when(accounting.taskState(eq(1L),anyString())).thenReturn(1);
@@ -72,6 +73,16 @@ class GasM4RefundInventoryTest {
     @Test void pauseSqlCannotOverwriteAnUnrelatedPausedCause(){var c=new org.apache.ibatis.session.Configuration();c.addMapper(GasInventoryAccountingMapper.class);var sql=c.getMappedStatement(GasInventoryAccountingMapper.class.getName()+".pauseTaskForRefund").getBoundSql(1L).getSql();assertTrue(sql.contains("last_error_code='REFUND_HOLD'"));assertTrue(sql.endsWith("where order_id=? and task_status='PENDING'"));assertNull(c.getEnvironment());}
     @Test void resumeSqlRequiresBothPauseStateAndRefundProvenance(){var c=new org.apache.ibatis.session.Configuration();c.addMapper(GasInventoryAccountingMapper.class);var sql=c.getMappedStatement(GasInventoryAccountingMapper.class.getName()+".resumeTaskAfterRefund").getBoundSql(1L).getSql();assertTrue(sql.endsWith("where order_id=? and task_status='PAUSED' and last_error_code='REFUND_HOLD'"));assertNull(c.getEnvironment());}
     InventoryReservationV2Service recovery(){return new InventoryReservationV2Service(gate,accounting,orders,pools,ledgers,mock(PlatformTransactionManager.class),facts);}
+    @Test void recoveryAndRefundHoldRejectUnverifiedSuccessfulRows() {
+        when(orders.hasVerifiedPayment(1L)).thenReturn(false);
+        assertThrows(ServiceException.class, () -> bridge.hold(1L,6L));
+        order.setStatus("PAID");
+        assertThrows(RuntimeException.class, () -> recovery().recoverInTransaction(1L));
+        verify(accounting, never()).insertReservation(any(),any(),any(),any());
+        verify(ledgers, never()).insertLedger(any());
+        verifyNoInteractions(pools);
+    }
+
     @Test void delayedM2RecoveryTagsPendingRefundHoldWithoutReserving(){recovery().recoverInTransaction(1L);verify(accounting).pauseTaskForRefund(1L);verify(accounting,never()).taskState(1L,"PAUSED");verify(ledgers,never()).insertLedger(any());}
     @Test void delayedM2RecoveryDoesNotEraseExistingRefundPauseMarker(){task("PAUSED");recovery().recoverInTransaction(1L);verify(accounting,never()).taskState(any(),any());verify(accounting,never()).pauseTaskForRefund(any());verify(ledgers,never()).insertLedger(any());}
 }

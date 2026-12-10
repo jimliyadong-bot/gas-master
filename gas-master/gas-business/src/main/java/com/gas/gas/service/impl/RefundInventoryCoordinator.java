@@ -79,6 +79,7 @@ public class RefundInventoryCoordinator {
         check(expected.signum()>0 && order.getEstVolume()!=null && expected.compareTo(order.getEstVolume())==0);
         List<Payment> payments=accounting.lockSuccessfulPayments(orderId);
         check(payments!=null && payments.size()==1);
+        check(orders.hasVerifiedPayment(orderId));
         Payment payment=payments.get(0);
         check(payment!=null && Objects.equals(payment.txnId(),paymentId) && Objects.equals(payment.orderId(),orderId)
                 && Objects.equals(payment.merchantId(),order.getMerchantId()) && payment.amount()!=null

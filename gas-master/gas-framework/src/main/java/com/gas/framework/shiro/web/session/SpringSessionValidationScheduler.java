@@ -92,7 +92,16 @@ public class SpringSessionValidationScheduler implements SessionValidationSchedu
                 {
                     if (enabled)
                     {
-                        sessionManager.validateSessions();
+                        try
+                        {
+                            sessionManager.validateSessions();
+                        }
+                        catch (RuntimeException e)
+                        {
+                            // An exception escaping a fixed-rate task suppresses all future executions.
+                            // Keep the failure visible and allow the next scheduled validation to retry.
+                            log.error("Session validation failed; will retry at the next scheduled interval.", e);
+                        }
                     }
                 }
             }, 1000, sessionValidationInterval * 60 * 1000, TimeUnit.MILLISECONDS);
@@ -107,6 +116,7 @@ public class SpringSessionValidationScheduler implements SessionValidationSchedu
         }
         catch (Exception e)
         {
+            this.enabled = false;
             if (log.isErrorEnabled())
             {
                 log.error("Error starting the Spring Scheduler session validation job.  Session validation may not occur.", e);

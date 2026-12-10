@@ -41,6 +41,18 @@ class GasM4RefundCsrfCompatibilityTest {
     }
     @AfterEach void clear(){ThreadContext.unbindSubject();}
     MockHttpServletRequest post(){var request=new MockHttpServletRequest("POST","/gas/refund/order/ORDER-1");request.setServletPath("/gas/refund/order/ORDER-1");return request;}
+    @Test void writeMethodsRequireTheExactSessionToken() throws Exception {
+        for (String method : List.of("POST", "PUT", "PATCH", "DELETE")) {
+            var request = post();
+            request.setMethod(method);
+            assertFalse(filter.allow(request));
+            request.addHeader(ShiroConstants.X_CSRF_TOKEN,"FIXTURE-FRAMEWORK-TOKEN");
+            assertFalse(filter.allow(request));
+            request.removeHeader(ShiroConstants.X_CSRF_TOKEN);
+            request.addHeader(ShiroConstants.X_CSRF_TOKEN,"fixture-framework-token");
+            assertTrue(filter.allow(request));
+        }
+    }
     @Test void refundBindingDoesNotReplaceFrameworkCsrf() throws Exception {
         var request=post();request.addHeader("X-Refund-Actor","40");request.addHeader("X-Refund-Context",context.csrfToken());
         guard.requireBound(40,context.csrfToken());assertFalse(filter.allow(request));

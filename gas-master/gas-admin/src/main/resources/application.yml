@@ -6,8 +6,6 @@ ruoyi:
   version: 4.8.3
   # 版权年份
   copyrightYear: 2026
-  # 实例演示开关
-  demoEnabled: false
   # 文件路径 示例（ Windows配置D:/ruoyi/uploadPath，Linux配置 /home/ruoyi/uploadPath）
   profile: D:/ruoyi/uploadPath
   # 获取ip地址开关
@@ -51,15 +49,8 @@ user:
 spring:
   data:
     redis:
-      host: ${REDIS_HOST:127.0.0.1}
-      port: ${REDIS_PORT:6379}
-      database: ${REDIS_DATABASE:0}
-      username: ${REDIS_USERNAME:}
-      password: ${REDIS_PASSWORD:}
       connect-timeout: 2s
       timeout: 2s
-      ssl:
-        enabled: ${REDIS_SSL_ENABLED:false}
       repositories:
         enabled: false
   jackson:
@@ -123,7 +114,7 @@ shiro:
     # 设置Cookie的过期时间，天为单位
     maxAge: 30
     # 设置密钥，务必保持唯一性（生成方式，直接拷贝到main运行即可）Base64.encodeToString(CipherUtils.generateNewKey(128, "AES").getEncoded()) （默认启动生成随机秘钥，随机秘钥会导致之前客户端RememberMe Cookie无效，如设置固定秘钥RememberMe Cookie则有效）
-    cipherKey: WQnAJefCiP65H9Ct9Mf6pw==
+    cipherKey: ${GAS_REMEMBER_ME_KEY:}
   session:
     # Session超时时间，-1代表永不过期（默认30分钟）
     expireTime: 30
@@ -149,9 +140,9 @@ springdoc:
     tags-sorter: alpha
   group-configs:
     - group: 'default'
-      display-name: '测试模块'
+      display-name: '加气站业务接口'
       paths-to-match: '/**'
-      packages-to-scan: com.gas.web.controller.tool
+      packages-to-scan: com.gas.web.controller.gas,com.gas.web.controller.h5
 
 # 防止XSS攻击
 xss:
@@ -178,7 +169,8 @@ gas:
     authorization-ttl: 10m
     login-ttl: 10m
   h5:
-    mock-mode: ${GAS_H5_MOCK_MODE:false}
     jwt-secret: ${GAS_H5_JWT_SECRET:}
   wx:
+    appid: ${GAS_WX_APPID:}
     secret: ${GAS_WX_SECRET:}
+    callback-url: ${GAS_WX_CALLBACK_URL:http://gas.bj-rsx.cn/api/h5/wx/callback}

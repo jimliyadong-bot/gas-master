@@ -1,13 +1,60 @@
+ruoyi:
+  profile: ${GAS_UPLOAD_DIR:/usr/local/rsx/gas/uploads}
+
 spring:
+  thymeleaf:
+    cache: true
+  data:
+    redis:
+      # 设置本环境的 Redis。可直接编辑各项，也可用 GAS_PROD_REDIS_* 覆盖。
+      host: "${GAS_PROD_REDIS_HOST:172.24.36.28}"
+      port: "${GAS_PROD_REDIS_PORT:6379}"
+      database: "${GAS_PROD_REDIS_DATABASE:4}"
+      username: "${GAS_PROD_REDIS_USERNAME:}"
+      password: "${GAS_PROD_REDIS_PASSWORD:}"
+      ssl:
+        enabled: "${GAS_PROD_REDIS_SSL_ENABLED:false}"
   datasource:
     druid:
       master:
-        url: ${GAS_DB_URL:}
+        url: ${GAS_DB_URL:jdbc:mysql://172.24.36.28:3306/gas-prod?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8}
         username: ${GAS_DB_USERNAME:}
         password: ${GAS_DB_PASSWORD:}
       statViewServlet:
         enabled: false
 
+csrf:
+  enabled: true
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+logging:
+  config: classpath:logback-prod.xml
+  level:
+    com.gas: info
+    org.thymeleaf: error
+    org.springdoc: error
+    "[org.springframework.context.support.PostProcessorRegistrationDelegate$BeanPostProcessorChecker]": error
+  file:
+    name: ${GAS_LOG_DIR:/usr/local/rsx/logs/gas}/gas-admin.log
+  charset:
+    file: UTF-8
+  pattern:
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS,Asia/Shanghai} %-5level [%thread] %logger{0} | %msg%n%ex{full}"
+  logback:
+    rollingpolicy:
+      file-name-pattern: "${logging.file.name}.%d{yyyy-MM-dd,Asia/Shanghai}.%i.gz"
+      max-file-size: 100MB
+      max-history: 30
+      total-size-cap: 2GB
+      clean-history-on-start: true
+
 gas:
+  wx:
+    callback-url: ${GAS_WX_CALLBACK_URL:https://gas.bj-rsx.cn/api/h5/wx/callback}
   redis:
     namespace: ${GAS_REDIS_NAMESPACE:gas:prod:cache:v2}

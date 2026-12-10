@@ -16,7 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
-import com.gas.common.core.domain.entity.SysUser;
+import com.gas.gas.identity.H5Identity;
 import com.gas.common.exception.ServiceException;
 import com.gas.gas.domain.*;
 import com.gas.gas.h5.H5StationRequests.CreateBatch;
@@ -31,7 +31,8 @@ import com.gas.gas.service.impl.*;
 /** M1 纯单元测试：不启动 Spring、不加载应用配置、不连接数据库。不能替代 MySQL 并发／回滚验收。 */
 class GasStationRefillUnitTest
 {
-    private final H5User user = H5User.staff("unit-station-admin", 21L, 31L, H5User.ROLE_STATION_ADMIN);
+    private final H5User user = H5User.identity(new H5Identity.Principal(21L, 2L, 101L, 31L,
+            H5User.ROLE_STATION_ADMIN, true, "station-admin"));
     private IGasShiftService identity;
     private IGasPurchaseBatchService purchases;
     private IInventoryService inventory;
@@ -39,10 +40,10 @@ class GasStationRefillUnitTest
     private GasBuyerMapper buyers;
     private GasPurchaseBatchMapper batches;
     private GasPurchaseReceiptMapper receipts;
-    private GasStationWriteRequestMapper requests;
+    private GasH5StationWriteRequestMapper requests;
     private H5StationServiceImpl service;
     private ValidatorFactory validation;
-    private AtomicReference<GasStationWriteRequest> saved;
+    private AtomicReference<GasH5StationWriteRequest> saved;
 
     @BeforeEach
     void setup()
@@ -50,17 +51,23 @@ class GasStationRefillUnitTest
         identity = mock(IGasShiftService.class); purchases = mock(IGasPurchaseBatchService.class);
         inventory = mock(IInventoryService.class); stations = mock(GasStationMapper.class);
         buyers = mock(GasBuyerMapper.class); batches = mock(GasPurchaseBatchMapper.class);
-        receipts = mock(GasPurchaseReceiptMapper.class); requests = mock(GasStationWriteRequestMapper.class);
+        receipts = mock(GasPurchaseReceiptMapper.class); requests = mock(GasH5StationWriteRequestMapper.class);
         validation = Validation.buildDefaultValidatorFactory();
-        service = new H5StationServiceImpl(identity, purchases, inventory, stations, buyers, batches, receipts, requests, validation.getValidator());
-        SysUser admin = new SysUser(); admin.setUserId(21L); admin.setLoginName("station-admin");
-        when(identity.requireStationAdminUser(user)).thenReturn(admin);
+        service = new H5StationServiceImpl(identity, purchases, inventory, stations, buyers, batches, receipts,
+                mock(GasStationWriteRequestMapper.class), validation.getValidator());
+        ReflectionTestUtils.setField(service, "h5Requests", requests);
+        when(identity.requireWorkUser(user, true)).thenReturn(user);
         GasStation station = new GasStation(); station.setStationId(31L); station.setBuyerId(41L);
         when(stations.selectStationById(31L)).thenReturn(station);
         GasBuyer buyer = new GasBuyer(); buyer.setBuyerId(41L); buyer.setStatus("0");
         when(buyers.selectBuyerById(41L)).thenReturn(buyer);
         saved = new AtomicReference<>();
-        when(requests.claim(any())).thenAnswer(call -> { saved.compareAndSet(null, call.getArgument(0)); return 1; });
+        when(requests.claim(any())).thenAnswer(call -> {
+            GasH5StationWriteRequest key = call.getArgument(0);
+            assertEquals(21L, key.getMemberId()); assertEquals(101L, key.getBindingId());
+            assertEquals(2L, key.getAuthVersion()); assertEquals(31L, key.getStationId());
+            saved.compareAndSet(null, key); return 1;
+        });
         when(requests.selectForUpdate(any())).thenAnswer(call -> saved.get());
         when(requests.complete(any())).thenReturn(1);
     }
@@ -69,7 +76,7 @@ class GasStationRefillUnitTest
 
     @Test void rejectsNonAdminBeforeAnyBusinessAccess()
     {
-        when(identity.requireStationAdminUser(user)).thenThrow(new ServiceException("仅站管"));
+        when(identity.requireWorkUser(user, true)).thenThrow(new ServiceException("仅站管"));
         assertThrows(ServiceException.class, () -> service.overview(user));
         assertThrows(ServiceException.class, () -> service.batches(user, 1, 10, null, null));
         assertThrows(ServiceException.class, () -> service.batchDetail(user, 51L));
@@ -95,7 +102,7 @@ class GasStationRefillUnitTest
         when(purchases.insertBatch(any())).thenAnswer(call -> {
             GasPurchaseBatch created = call.getArgument(0);
             assertEquals(31L, created.getStationId());
-            assertEquals("21:station-admin", created.getCreateBy());
+            assertEquals("h5:21", created.getCreateBy());
             assertNull(created.getBuyerId(), "归属由共用采购服务从站点生成");
             assertNull(created.getPayStatus());
             created.setBatchId(51L);
@@ -197,15 +204,15 @@ class GasStationRefillUnitTest
     @Test void mybatisRequestMappingParsesWithoutDatabase() throws Exception
     {
         Configuration configuration = new Configuration();
-        configuration.getTypeAliasRegistry().registerAlias("GasStationWriteRequest", GasStationWriteRequest.class);
-        String resource = "mapper/gas/GasStationWriteRequestMapper.xml";
+        configuration.getTypeAliasRegistry().registerAlias("GasH5StationWriteRequest", GasH5StationWriteRequest.class);
+        String resource = "mapper/gas/GasH5StationWriteRequestMapper.xml";
         try (InputStream input = getClass().getClassLoader().getResourceAsStream(resource))
         {
             assertNotNull(input);
             new XMLMapperBuilder(input, configuration, resource, configuration.getSqlFragments()).parse();
         }
-        assertTrue(configuration.hasStatement(GasStationWriteRequestMapper.class.getName() + ".claim"));
-        assertTrue(configuration.hasStatement(GasStationWriteRequestMapper.class.getName() + ".complete"));
+        assertTrue(configuration.hasStatement(GasH5StationWriteRequestMapper.class.getName() + ".claim"));
+        assertTrue(configuration.hasStatement(GasH5StationWriteRequestMapper.class.getName() + ".complete"));
     }
 
     @Test void controllerMarksBusinessRejectionForThisAttemptAndRequestOnly()

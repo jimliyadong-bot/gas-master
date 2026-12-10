@@ -1,6 +1,9 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { pathToFileURL } from 'node:url'
+import { mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer as netServer } from 'node:net'
 import { createServer } from 'vite'
 import { quantityUnits, formatQuantity } from '../src/utils/station-draft.js'
@@ -16,7 +19,7 @@ before(async () => {
   await new Promise((ok, bad) => { socket.once('error', bad); socket.listen(0, '127.0.0.1', ok) })
   const port = socket.address().port
   await new Promise(ok => socket.close(ok))
-  server = await createServer({ server: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'error' })
+  server = await createServer({ cacheDir: await mkdtemp(join(tmpdir(), 'gas-station-regression-cache-')), server: { host: '127.0.0.1', port, strictPort: true }, logLevel: 'error' })
   await server.listen()
   origin = `http://127.0.0.1:${port}`
   browser = await chromium.launch({ headless: true })
@@ -43,7 +46,7 @@ async function fixture(kind, large = false) {
     const request = route.request(), path = new URL(request.url()).pathname
     if (!path.startsWith('/api/')) return route.continue()
     const stationId = request.headers().authorization === 'Bearer m1-test-b' ? 2 : 1
-    if (path === '/api/h5/c/me') return answer(route, { role: 'STATION_ADMIN', userId: stationId === 1 ? 7 : 8, stationId })
+    if (path === '/api/h5/c/me') return answer(route, { role: 'STATION_ADMIN', memberId: stationId === 1 ? 7 : 8, authVersion: 1, bindingId: stationId + 10, phoneBound: true, stationId })
     if (path === '/api/h5/m/overview') return answer(route, { stationId, stationName: stationId === 1 ? '测试A站' : '测试B站', inventory: [] })
     if (path === '/api/h5/m/batches/1') return answer(route, { batch: { ...batch, receivedQty: formatQuantity(quantityUnits(batch.receivedQty) + state.stock) }, inventory: null })
     if (path.endsWith('/receipts') && request.method() === 'GET') return answer(route, { rows: [...state.results.values()], total: state.results.size })
@@ -100,14 +103,14 @@ for (const kind of ['batch', 'receipt']) {
       await f.click(f.submitLabel); await f.click('确认'); await failed
       const original = f.state.calls[0].input
       assert.equal(f.state.results.size, 1)
-      await f.page.reload(); await f.wait(f.pendingText)
+      await f.page.goto(`${origin}${kind === 'batch' ? '/manager/batches/new' : '/manager/batches/1'}`); await f.wait(f.pendingText)
       for (const mode of ['generic', 'rejected']) {
         f.state.mode = mode
         await f.click(f.retryLabel); await f.click('确认')
         await f.wait(mode === 'generic' ? '通用故障' : '本次尝试被业务拒绝')
         assert.equal(await f.quantity.isDisabled(), true)
         assert.equal((await f.draft()).value.pending, true)
-        await f.page.reload(); await f.wait(f.pendingText)
+        await f.page.goto(`${origin}${kind === 'batch' ? '/manager/batches/new' : '/manager/batches/1'}`); await f.wait(f.pendingText)
       }
       f.state.mode = 'success'
       await f.click(f.retryLabel); await f.click('确认'); await f.wait(f.successText)
@@ -129,7 +132,7 @@ for (const kind of ['batch', 'receipt']) {
         assert.equal((await f.draft()).value.pending, true)
         assert.equal(f.state.results.size, 1)
         f.state.mode = 'success'
-        await f.page.reload(); await f.wait(f.pendingText)
+        await f.page.goto(`${origin}${kind === 'batch' ? '/manager/batches/new' : '/manager/batches/1'}`); await f.wait(f.pendingText)
         await f.click(f.retryLabel); await f.click('确认'); await f.wait(f.successText)
         assert.equal(f.state.results.size, 1)
         assert.deepEqual(f.state.calls[1].input, f.state.calls[0].input)
@@ -175,12 +178,13 @@ for (const kind of ['batch', 'receipt']) {
           else await f.changeOtherTab()
           await f.click('确认')
         }
-        await f.wait('登录身份已变化')
+        if (['before-dialog', 'during-dialog'].includes(phase)) await f.page.waitForURL('**/index')
+        else { try { await f.wait('登录身份已变化') } catch (e) { console.error('dispatch diagnostics', phase, await f.page.locator('body').innerText(), f.state.calls, f.state.errors); throw e } }
         assert.equal(f.state.calls.length, 0)
         assert.equal(f.state.results.size, 0)
         if (phase === 'dispatch') {
           const saved = await f.draft()
-          assert.ok(saved.key.includes(':7:1'))
+          assert.equal(saved.key, kind === 'batch' ? 'gas:station-batch:h5v1:7:11:1:1' : 'gas:station-receipt:h5v1:7:11:1:1:1')
           assert.equal(saved.value.pending, true)
         }
         assert.deepEqual(f.state.errors, [])
@@ -193,12 +197,12 @@ for (const kind of ['batch', 'receipt']) {
     try {
       f.state.responseGate = deferred()
       await f.click(f.submitLabel); await f.click('确认'); await f.state.started.promise
-      await f.changeOtherTab(); await f.wait('登录身份已变化')
+      await f.changeOtherTab(); await f.page.waitForURL('**/index')
       f.state.responseGate.resolve()
       assert.equal(f.state.calls[0].stationId, 1)
       assert.equal((await f.draft()).value.pending, true)
       await f.page.evaluate(() => localStorage.setItem('h5_token', 'm1-test-a'))
-      await f.page.reload(); await f.wait(f.pendingText)
+      await f.page.goto(`${origin}${kind === 'batch' ? '/manager/batches/new' : '/manager/batches/1'}`); await f.wait(f.pendingText)
       await f.click(f.retryLabel); await f.click('确认'); await f.wait(f.successText)
       assert.equal(f.state.results.size, 1)
       assert.deepEqual(f.state.calls[1].input, f.state.calls[0].input)

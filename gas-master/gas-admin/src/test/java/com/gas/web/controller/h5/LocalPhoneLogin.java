@@ -2,6 +2,8 @@ package com.gas.web.controller.h5;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.net.InetAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
@@ -10,13 +12,16 @@ import java.util.UUID;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.gas.GasApplication;
 import com.gas.common.exception.ServiceException;
+import com.gas.framework.config.RedisProfileEnvironmentPostProcessor;
 import com.gas.gas.h5.H5User;
 import com.gas.gas.identity.H5IdentitySessions;
+import io.netty.util.NetUtil;
 
 /** Interactive entry point for a separate loopback backend. Compiled in test scope only. */
 public final class LocalPhoneLogin {
@@ -33,6 +38,7 @@ public final class LocalPhoneLogin {
             if (Arrays.stream(env.getActiveProfiles()).anyMatch(p -> p.toLowerCase(Locale.ROOT).contains("prod"))) {
                 throw new IllegalStateException("本地登录工具不能在生产 Profile 下启动");
             }
+            requireLocalRedisUrl(env);
             // Pin this instance to the local development database, even when other projects export a datasource URL.
             env.getPropertySources().addFirst(new MapPropertySource("localPhoneConsole", Map.ofEntries(
                     Map.entry("server.address", "127.0.0.1"),
@@ -64,7 +70,9 @@ public final class LocalPhoneLogin {
                 try {
                     var member = findUser(line.trim(), db, identities);
                     System.out.println("60 秒内在本机浏览器打开（仅一次有效）：");
-                    System.out.println("http://127.0.0.1:5301/mine?h5_code=" + login.issueLoginCode(member));
+                    String proof = UUID.randomUUID().toString().replace("-", "");
+                    String code = login.issueLoginCode(member, proof);
+                    System.out.println("http://127.0.0.1:5301/local-phone-login/" + code + "/" + proof);
                 } catch (ServiceException e) {
                     System.out.println(e.getMessage());
                 }
@@ -73,6 +81,18 @@ public final class LocalPhoneLogin {
     }
 
     private record Account(long id, long version) {}
+
+    static void requireLocalRedisUrl(ConfigurableEnvironment env) {
+        String configured = env.getProperty("spring.data.redis.url");
+        if (configured == null) return;
+        URI url = RedisProfileEnvironmentPostProcessor.parseUrl(configured);
+        InetAddress literal = NetUtil.createInetAddressFromIpAddressString(url.getHost());
+        if (!"localhost".equalsIgnoreCase(url.getHost()) && (literal == null || !literal.isLoopbackAddress())) {
+            throw new IllegalStateException("本地手机号登录仅允许回环地址的 spring.data.redis.url");
+        }
+        env.getPropertySources().addFirst(new MapPropertySource("localPhoneRedisUrl",
+                Map.of("spring.data.redis.url", url.toASCIIString())));
+    }
 
     static H5User findUser(String phone, JdbcTemplate db, H5IdentitySessions identities) {
         if (!phone.matches("1[3-9][0-9]{9}")) throw new ServiceException("请输入完整的 11 位手机号");

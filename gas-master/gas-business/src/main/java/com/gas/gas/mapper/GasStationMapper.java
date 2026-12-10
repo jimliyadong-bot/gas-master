@@ -20,6 +20,14 @@ public interface GasStationMapper
      */
     public GasStation selectStationById(Long stationId);
 
+    /** 只锁站点主表，与 H5 身份绑定/开班的站点锁互斥。 */
+    public GasStation selectStationByIdForUpdate(Long stationId);
+
+    /** 在持有站点锁的 READ_COMMITTED 事务内读取，不反向锁会员或绑定行。 */
+    public int countActiveH5Bindings(Long stationId);
+
+    public int countActiveShifts(Long stationId);
+
     /**
      * 根据二维码标识查询站点（H5 扫码入口用）
      */

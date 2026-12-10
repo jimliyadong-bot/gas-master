@@ -27,19 +27,22 @@ request.interceptors.response.use(
       const changed = new Error('登录身份已变化，请重新进入'); changed.code = 'STATION_IDENTITY_CHANGED'; throw changed
     }
     const body = response.data
-    if (body && typeof body === 'object' && 'code' in body) {
-      if (body.code === 0) {
-        return body
-      }
-      showToast(body.msg || '操作失败')
-      const error = new Error(body.msg || '操作失败')
-      error.businessCode = body.code
-      // 普通code=500不是“原提交未生效”的证据。此标记仅说明本次业务尝试被拒绝。
-      error.stationWriteAttemptRejected = body.stationWriteAttemptRejected === true
-      error.requestId = body.requestId
-      return Promise.reject(error)
+    if (!body || !Number.isInteger(body.code)) {
+      const message = '未取得有效的服务响应，请刷新后确认结果'
+      showToast(message)
+      const error = new Error(message)
+      error.code = 'INVALID_H5_RESPONSE'
+      throw error
     }
-    return body
+    if (body.code === 0) return body
+
+    const error = new Error(body.msg || '操作失败')
+    showToast(error.message)
+    error.businessCode = body.code
+    // 普通业务错误无法证明先前的提交未生效。
+    error.stationWriteAttemptRejected = body.stationWriteAttemptRejected === true
+    error.requestId = body.requestId
+    throw error
   },
   error => {
     try { error.config?.stationIdentity?.assertCurrent() }
@@ -58,28 +61,15 @@ request.interceptors.response.use(
   }
 )
 
-/** 跳微信授权（后端 mock 模式下直接回跳，无需真实公众号） */
-export function goAuth(redirect = '/index', mockUser) {
-  let url = `/api/h5/wx/authorize?redirect=${encodeURIComponent(redirect)}`
-  if (mockUser !== undefined) url += `&mockUser=${encodeURIComponent(mockUser)}`
+/** 跳微信授权 */
+export function goAuth(redirect = '/index') {
+  const url = `/api/h5/wx/authorize?redirect=${encodeURIComponent(redirect)}`
   window.location.href = url
-}
-
-/** Anonymous mode discovery: do not attach an old login token or trigger 401 reauthorization. */
-export async function fetchLoginOptions() {
-  const { data } = await axios.get('/api/h5/wx/login-options', {
-    timeout: 10000,
-    headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'application/json' }
-  })
-  if (data?.code !== 0 || typeof data.data?.mockMode !== 'boolean' || !Array.isArray(data.data.users)) {
-    throw new Error('登录方式暂不可用')
-  }
-  return data.data
 }
 
 /** 一次性 OAuth 登录码换 JWT（令牌不经过 URL） */
 export function exchangeWxCode(code) {
-  return request.post('/api/h5/wx/exchange', null, { params: { code } })
+  return request.post('/api/h5/wx/exchange', new URLSearchParams({ code }))
 }
 
 /** 确认对话框 */

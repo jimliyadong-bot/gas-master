@@ -22,12 +22,6 @@ import com.gas.gas.service.IWxApiService;
 /**
  * 微信公众号 API 服务实现
  *
- * <p>mock 模式（yml 配置 gas.h5.mock-mode=true，仅本地开发）：openid = "MOCK-" + code
- * （code 即模拟身份标识，本地/测试可用不同 code 模拟多个用户），JS-SDK 返回占位签名。
- * 开关固化在配置文件而非 gas_config——数据库误配不会在生产打开免授权后门。</p>
- *
- * <p>真实模式：access_token / jsapi_ticket 服务端缓存（提前 200 秒过期防临界）。</p>
- *
  * @author gas
  */
 @Service
@@ -44,15 +38,11 @@ public class WxApiServiceImpl implements IWxApiService
     private static final String JSAPI_TICKET_URL = "https://api.weixin.qq.com/cgi-bin/ticket/getticket"
             + "?access_token=%s&type=jsapi";
 
-    /** 本地开发 mock 开关（生产环境不配置即关闭） */
-    @Value("${gas.h5.mock-mode:false}")
-    private boolean mockMode;
+    @Value("${gas.wx.appid:}")
+    private String envAppid;
 
     @Value("${gas.wx.secret:}")
     private String envSecret;
-
-    @Value("${spring.profiles.active:}")
-    private String activeProfiles;
 
     @Autowired
     private IGasConfigService configService;
@@ -75,21 +65,6 @@ public class WxApiServiceImpl implements IWxApiService
     private volatile String jsapiTicket;
     private volatile long jsapiTicketExpireAt = 0;
 
-    @jakarta.annotation.PostConstruct
-    public void guardMockMode()
-    {
-        if (mockMode && (activeProfiles.contains("prod") || activeProfiles.contains("production")))
-        {
-            throw new IllegalStateException("生产 Profile 禁止开启 gas.h5.mock-mode");
-        }
-    }
-
-    @Override
-    public boolean isMockMode()
-    {
-        return mockMode;
-    }
-
     @Override
     public String buildAuthorizeUrl(String redirectUri, String state)
     {
@@ -99,11 +74,6 @@ public class WxApiServiceImpl implements IWxApiService
     @Override
     public String getOpenidByCode(String code)
     {
-        if (mockMode)
-        {
-            // code 即模拟身份：不同 code 模拟不同用户
-            return "MOCK-" + (StringUtils.isEmpty(code) ? "DEFAULT" : code);
-        }
         String url = String.format(OAUTH_TOKEN_URL, appid(), secret(), code);
         JSONObject resp = JSONObject.parseObject(restTemplate.getForObject(url, String.class));
         requireWxSuccess(resp, "OAuth code 换 openid");
@@ -116,15 +86,9 @@ public class WxApiServiceImpl implements IWxApiService
         Map<String, String> config = new HashMap<>();
         String nonceStr = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
-        // mock 模式不要求真实 AppID
-        config.put("appId", mockMode ? configService.selectConfigValue("wx.appid", "MOCK-APPID") : appid());
+        config.put("appId", appid());
         config.put("timestamp", timestamp);
         config.put("nonceStr", nonceStr);
-        if (mockMode)
-        {
-            config.put("signature", "MOCK-MODE");
-            return config;
-        }
         String ticket = jsapiTicket();
         String sign = sha1("jsapi_ticket=" + ticket + "&noncestr=" + nonceStr
                 + "&timestamp=" + timestamp + "&url=" + url);
@@ -175,10 +139,10 @@ public class WxApiServiceImpl implements IWxApiService
 
     private String appid()
     {
-        String appid = configService.selectConfigValue("wx.appid", "");
+        String appid = StringUtils.isNotBlank(envAppid) ? envAppid.trim() : configService.selectConfigValue("wx.appid", "");
         if (StringUtils.isEmpty(appid))
         {
-            throw new ServiceException("公众号 AppID 未配置（gas_config wx.appid）");
+            throw new ServiceException("公众号 AppID 未配置（GAS_WX_APPID 或业务参数 wx.appid）");
         }
         return appid;
     }

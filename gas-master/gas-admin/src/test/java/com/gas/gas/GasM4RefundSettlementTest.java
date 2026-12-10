@@ -43,7 +43,7 @@ class GasM4RefundSettlementTest {
         order.setOrderId(1L);order.setMemberId(30L);order.setBuyerId(10L);order.setStationId(20L);order.setMerchantId(3L);order.setPayAmount(new BigDecimal("88.00"));order.setRefundedAmount(BigDecimal.ZERO);order.setStatus("REFUNDING");
         when(orders.selectOrderByIdForUpdate(1L)).thenReturn(order);
         payment.setTxnId(2L);payment.setOrderId(1L);payment.setMerchantId(3L);payment.setStatus("SUCCESS");payment.setAmount(new BigDecimal("88.00"));payment.setOutTradeNo("PAY-1");payment.setChannelTradeNo("CH-1");
-        payment.setMerchantNoSnapshot("M-3");payment.setMerchantChannelSnapshot("LAKALA");payment.setCurrencySnapshot("CNY");payment.setGatewayModeSnapshot("MOCK");when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment));
+        payment.setMerchantNoSnapshot("M-3");payment.setMerchantChannelSnapshot("LAKALA");payment.setCurrencySnapshot("CNY");payment.setGatewayModeSnapshot("REAL");when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment));
         when(refunds.recordObservation(anyLong(),anyLong(),anyString(),nullable(String.class))).thenReturn(1);
         when(refunds.appendEvent(anyString(),eq(9L),eq(1L),anyString(),anyString(),nullable(String.class),nullable(String.class))).thenReturn(1);
         when(refunds.finalizeSuccess(anyLong(),anyLong())).thenReturn(1);when(refunds.finalizeFailure(anyLong(),anyLong())).thenReturn(1);when(refunds.holdOrder(1L)).thenReturn(1);

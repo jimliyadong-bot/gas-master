@@ -28,9 +28,10 @@ public class H5StationController extends BaseController
 
     @GetMapping("/batches")
     public AjaxResult batches(@RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "10") int size,
-            @RequestParam(required = false) String gasType, @RequestParam(required = false) String batchNo)
+            @RequestParam(required = false) String gasType, @RequestParam(required = false) String batchNo,
+            @RequestParam(required = false) String beginDate, @RequestParam(required = false) String endDate)
     {
-        return success(stationService.batches(H5UserContext.require(), page, size, gasType, batchNo));
+        return success(stationService.batches(H5UserContext.require(), page, size, gasType, batchNo, beginDate, endDate));
     }
 
     @GetMapping("/batches/{batchId}")

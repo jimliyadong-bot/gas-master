@@ -23,6 +23,10 @@ public class JobInvokeUtil
     public static void invokeMethod(SysJob sysJob) throws Exception
     {
         String invokeTarget = sysJob.getInvokeTarget();
+        if (!ScheduleUtils.whiteList(invokeTarget))
+        {
+            throw new IllegalArgumentException("任务执行目标未获准");
+        }
         String beanName = getBeanName(invokeTarget);
         String methodName = getMethodName(invokeTarget);
         List<Object[]> methodParams = getMethodParams(invokeTarget);

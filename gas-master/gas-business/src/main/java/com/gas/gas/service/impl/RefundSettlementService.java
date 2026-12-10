@@ -122,7 +122,7 @@ public class RefundSettlementService {
                 && Objects.equals(txn.getOutTradeNo(),row.getOutTradeNo()) && Objects.equals(txn.getChannelTradeNo(),row.getChannelTradeNo())
                 && Objects.equals(txn.getCurrencySnapshot(),row.getCurrency()) && txn.getAmount()!=null && txn.getAmount().compareTo(row.getPaidAmount())==0
                 && txn.getMerchantChannelSnapshot()!=null && !txn.getMerchantChannelSnapshot().isBlank()
-                && ("MOCK".equals(txn.getGatewayModeSnapshot()) || "REAL".equals(txn.getGatewayModeSnapshot())));
+                && "REAL".equals(txn.getGatewayModeSnapshot()));
         // No current-merchant lookup: a configuration change cannot erase an already verified channel result.
     }
     private void releaseCoupon(GasOrder order) {

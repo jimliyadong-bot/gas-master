@@ -8,7 +8,7 @@
     <li>采购商ID：<input name="buyerId" inputmode="numeric" placeholder="可选，按授权范围筛选"/></li>
     <li>站点ID：<input name="stationId" inputmode="numeric" placeholder="可选，不扩大本站权限"/></li>
     <li>手机号：<input name="memberPhone" maxlength="11" placeholder="完整手机号精确查询"/></li>
-    <li>订单状态：<select name="status"><option value="">全部</option><option value="WAIT_CONFIRM">待司机确认</option><option value="WAIT_PAY">待付款</option><option value="PAID">已付款待核销</option><option value="COMPLETED">已核销完成</option><option value="REFUNDING">退款处理中</option><option value="REFUNDED">已退款</option><option value="CLOSED">已关闭</option></select></li>
+    <li>订单状态：<select name="status"><option value="">全部</option><option value="WAIT_CONFIRM">待司机确认</option><option value="WAIT_PAY">待付款</option><option value="PAID">已付款待核销</option><option value="COMPLETED">已核销完成</option><option value="DRILL_READY">演练待核销</option><option value="DRILL_DONE">演练已完成</option><option value="REFUNDING">退款处理中</option><option value="REFUNDED">已退款</option><option value="CLOSED">已关闭</option></select></li>
     <li>气种：<select name="gasType"><option value="">全部</option><option>CNG</option><option>LNG</option></select></li>
     <li>待分摊：<select name="pendingOnly"><option value="">全部</option><option value="true">仅待分摊</option></select></li>
     <li>日期口径：<select name="timeBasis"><option value="CREATE">创建日</option><option value="PAID">支付日</option><option value="COMPLETED">完成日</option></select></li>
@@ -29,7 +29,7 @@ function money(value){return value==null?'—':'¥'+qty(value);}
 $(function(){
   $.table.init({url:prefix+'/list',modalName:'销售订单',escape:true,sortName:'',pageSize:20,pageList:[10,20,50,100],columns:[
     {field:'orderNo',title:'订单号',formatter:function(v){var text=$.common.escapeHtml(v||'');return queryAllowed==='hidden'?text:'<a href="'+prefix+'/detail/'+encodeURIComponent(v)+'" target="_blank" rel="noopener">'+text+'</a>'; }},
-    {field:'buyerName',title:'采购商'},{field:'stationName',title:'站点'},{field:'status',title:'状态',formatter:function(v){return ({WAIT_CONFIRM:'待司机确认',WAIT_PAY:'待付款',PAID:'已付款待核销',COMPLETED:'已核销完成',CLOSED:'已关闭',REFUNDING:'退款处理中',REFUNDED:'已退款'})[v]||'未知';}},
+    {field:'buyerName',title:'采购商'},{field:'stationName',title:'站点'},{field:'status',title:'状态',formatter:function(v){return ({WAIT_CONFIRM:'待司机确认',WAIT_PAY:'待付款',PAID:'已付款待核销',DRILL_READY:'演练待核销',DRILL_DONE:'演练已完成',COMPLETED:'已核销完成',CLOSED:'已关闭',REFUNDING:'退款处理中',REFUNDED:'已退款'})[v]||'未知';}},
     {field:'memberPhone',title:'手机号(脱敏)'},{field:'gunNo',title:'枪号'},{field:'gasType',title:'气种'},{field:'unit',title:'单位'},
     {field:'orderAmount',title:'原价',align:'right',formatter:money},{field:'discountAmount',title:'优惠',align:'right',formatter:money},{field:'payAmount',title:'应付/原实付',align:'right',formatter:money},{field:'refundedAmount',title:'累计已退',align:'right',formatter:money},
     {field:'estVolume',title:'预计量(仅供参考)',align:'right',formatter:qty},{field:'actualVolume',title:'确认实际量',align:'right',formatter:qty},{field:'reservedQty',title:'当前预占',align:'right',formatter:qty},

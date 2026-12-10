@@ -54,7 +54,7 @@ public class H5IdentityRepository {
         return jdbc.queryForObject("select count(*) from gas_shift s where active_flag=1 and (h5_member_id=? or exists(select 1 from gas_h5_legacy_staff_map m where m.member_id=? and m.mapping_status='VERIFIED' and m.legacy_user_id=s.user_id))",Long.class,memberId,memberId);
     }
     public long openConsumerOrders(long memberId){
-        return jdbc.queryForObject("select count(*) from gas_order where member_id=? and status in ('WAIT_CONFIRM','WAIT_PAY','PAID','REFUNDING')",Long.class,memberId);
+        return jdbc.queryForObject("select count(*) from gas_order where member_id=? and status in ('WAIT_CONFIRM','WAIT_PAY','PAID','DRILL_READY','REFUNDING')",Long.class,memberId);
     }
     public void revoke(long bindingId,long adminId){
         require(jdbc.update("update gas_h5_identity_binding set binding_status='REVOKED',revoked_by=?,revoked_at=sysdate(6) where binding_id=? and binding_status='ACTIVE'",adminId,bindingId)==1,"身份已变化，请刷新");

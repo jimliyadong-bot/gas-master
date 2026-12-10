@@ -31,7 +31,7 @@
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
+import { ref, watch, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import AppIcon from './AppIcon.vue'
@@ -43,9 +43,11 @@ const emit = defineEmits(['update:show'])
 const router = useRouter()
 const stationCode = ref('')
 const scanning = ref(false)
+let scanGeneration = 0
+onUnmounted(() => { scanGeneration++ })
 
 watch(() => props.show, open => {
-  if (!open) stationCode.value = ''
+  if (!open) { stationCode.value = ''; scanGeneration++ }
 })
 
 function extractStationCode(raw) {
@@ -75,9 +77,10 @@ function navigateToStation(raw) {
 async function onScan() {
   if (scanning.value) return
   scanning.value = true
+  const generation = ++scanGeneration
   try {
     const value = await scanQrCode()
-    if (value) navigateToStation(value)
+    if (value && props.show && generation === scanGeneration) navigateToStation(value)
   } finally {
     scanning.value = false
   }
@@ -95,7 +98,7 @@ function goMemberToken() {
 
 <style scoped>
 .station-sheet {
-  padding: 22px 18px 20px;
+  padding: 22px 18px calc(20px + env(safe-area-inset-bottom));
 }
 .station-sheet__head {
   display: flex;

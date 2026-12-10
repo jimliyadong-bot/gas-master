@@ -11,6 +11,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import com.gas.common.exception.ServiceException;
 import com.gas.gas.domain.*;
 import com.gas.gas.h5.H5User;
+import com.gas.gas.identity.H5Identity.Principal;
 import com.gas.gas.mapper.*;
 import com.gas.gas.service.*;
 import com.gas.gas.service.impl.H5StaffServiceImpl;
@@ -18,7 +19,7 @@ import com.gas.gas.service.impl.H5StaffServiceImpl;
 /** Pure orchestration tests, no Spring context or database. Not transaction/concurrency evidence. */
 class GasM3VerificationUnitTest
 {
-    final H5User user = H5User.staff("m3-unit",21L,31L,H5User.ROLE_STAFF);
+    final H5User user = H5User.identity(new Principal(21, 3, 7L, 31L, H5User.ROLE_STAFF, true, "unit"));
     final String raw = "a".repeat(32);
     H5StaffServiceImpl service;
     IGasShiftService shifts;
@@ -46,17 +47,18 @@ class GasM3VerificationUnitTest
         ReflectionTestUtils.setField(service,"orderLogMapper",logs);
         ReflectionTestUtils.setField(service,"tokenMapper",tokens);
         ReflectionTestUtils.setField(service,"verifications",contexts);
-        shift=new GasShift(); shift.setShiftId(41L); shift.setStationId(31L); shift.setUserId(21L); shift.setStaffName("unit");
+        shift=new GasShift(); shift.setShiftId(41L); shift.setStationId(31L); shift.setH5MemberId(21L); shift.setH5BindingId(7L); shift.setH5AuthVersion(3L); shift.setStaffName("unit");
         when(shifts.selectActiveByStation(31L)).thenReturn(shift);
         when(shifts.requireOwnActiveShift(any(),eq(41L))).thenReturn(shift);
         order=new GasOrder(); order.setOrderId(51L); order.setOrderNo("M3-UNIT-ORDER");
         order.setStationId(31L); order.setStatus("PAID"); order.setGasType("CNG"); order.setEstVolume(new BigDecimal("80"));
+        when(orders.hasRedemptionEvidence(order)).thenReturn(true);
         when(orders.selectOrderByIdForUpdate(51L)).thenReturn(order);
         when(orders.selectOrderByNoForUpdate(order.getOrderNo())).thenReturn(order);
         when(orders.selectOrderById(51L)).thenReturn(order);
-        when(orders.completeOrder(eq(51L),any(),eq(41L),eq(21L))).thenAnswer(call -> {
+        when(orders.completeH5Order(eq(51L),any(),eq(41L),eq(21L),eq("unit"))).thenAnswer(call -> {
             order.setStatus("COMPLETED"); order.setActualVolume(call.getArgument(1));
-            order.setCompletedShiftId(41L); order.setRedeemStaffId(21L); return 1;
+            order.setCompletedShiftId(41L); order.setRedeemH5MemberId(21L); return 1;
         });
         dynamic=new GasDynamicToken(); dynamic.setTokenId(61L); dynamic.setRefId(51L); dynamic.setToken(raw);
         when(tokens.selectValidByToken(eq(raw),eq("REDEEM"),any())).thenReturn(dynamic);
@@ -86,7 +88,7 @@ class GasM3VerificationUnitTest
         assertEquals(30*60_000L,c.getExpiresAt().getTime()-c.getVerifiedAt().getTime());
         assertEquals(71L,c.getStateLogId()); assertNotEquals(raw,c.getTokenDigest());
         assertEquals("PAID",order.getStatus()); verify(tokens).markUsed(61L);
-        verifyNoInteractions(inventory); verify(orders,never()).completeOrder(any(),any(),any(),any());
+        verifyNoInteractions(inventory); verify(orders,never()).completeH5Order(any(),any(),any(),any(),any());
     }
     @Test void inspectionReplayAndRecoveryHydrateDisplayWithoutExpandingOrderLocks()
     {
@@ -96,7 +98,7 @@ class GasM3VerificationUnitTest
         when(orders.selectOrderById(51L)).thenReturn(display);
         var first = service.inspectRedeemToken(user,raw);
         var c = saved.get(first.get("verificationId"));
-        when(contexts.latest(51L,21L,41L)).thenReturn(c);
+        when(contexts.latestH5(51L,21L,41L,7L,3L)).thenReturn(c);
         for (var view : List.of(first, service.inspectRedeemToken(user,raw),
                 service.recoverRedeemVerification(user,order.getOrderNo()))) {
             assertEquals("unit站",view.get("stationName"));
@@ -135,14 +137,14 @@ class GasM3VerificationUnitTest
     @Test void expiredVerificationIsRejectedForCompletionAndRestore()
     {
         var c=inspect(); c.setExpiresAt(new Date(0));
-        when(contexts.latest(51L,21L,41L)).thenReturn(c);
+        when(contexts.latestH5(51L,21L,41L,7L,3L)).thenReturn(c);
         assertThrows(ServiceException.class,()->service.redeem(user,c.getVerificationId(),41L,BigDecimal.ONE));
         assertThrows(ServiceException.class,()->service.recoverRedeemVerification(user,order.getOrderNo()));
         verifyNoInteractions(inventory);
     }
     @Test void pageRecoveryKeepsOriginalDeadlineAndDoesNotConsumeCode()
     {
-        var c=inspect(); when(contexts.latest(51L,21L,41L)).thenReturn(c);
+        var c=inspect(); when(contexts.latestH5(51L,21L,41L,7L,3L)).thenReturn(c);
         long deadline=c.getExpiresAt().getTime(); clearInvocations(tokens);
         assertEquals(deadline,service.recoverRedeemVerification(user,order.getOrderNo()).get("expiresAtMillis"));
         verifyNoInteractions(tokens,inventory);
@@ -159,7 +161,7 @@ class GasM3VerificationUnitTest
         var c=inspect(); order.setStationId(99L);
         assertThrows(ServiceException.class,()->service.redeem(user,c.getVerificationId(),41L,BigDecimal.ONE));
         order.setStationId(31L);
-        H5User other=H5User.staff("other",22L,31L,H5User.ROLE_STAFF);
+        H5User other=H5User.identity(new Principal(22, 3, 8L, 31L, H5User.ROLE_STAFF, true, "other"));
         assertThrows(ServiceException.class,()->service.redeem(other,c.getVerificationId(),41L,BigDecimal.ONE));
         verifyNoInteractions(inventory);
     }

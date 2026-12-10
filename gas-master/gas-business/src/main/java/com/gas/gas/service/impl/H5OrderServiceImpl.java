@@ -102,7 +102,8 @@ public class H5OrderServiceImpl implements IH5OrderService
         validateAmount(orderAmount);
         GasStation station = stationMapper.selectStationById(price.getStationId());
         if (station == null || !"0".equals(station.getStatus())) { throw new ServiceException("站点已停用，无法试算"); }
-        List<GasCoupon> coupons = user == null ? List.of()
+        boolean rehearsal = orderMapper.isRehearsalDatabase();
+        List<GasCoupon> coupons = rehearsal || user == null ? List.of()
                 : couponService.available(user.getMemberId(), station.getBuyerId(), orderAmount);
         GasCoupon selected = null;
         if (couponId != null)
@@ -120,7 +121,8 @@ public class H5OrderServiceImpl implements IH5OrderService
         result.put("orderAmount", orderAmount);
         result.put("estVolume", orderAmount.divide(price.getPrice(), 2, RoundingMode.HALF_UP));
         result.put("discountAmount", discount);
-        result.put("payAmount", orderAmount.subtract(discount));
+        result.put("rehearsal", rehearsal);
+        result.put("payAmount", rehearsal ? BigDecimal.ZERO : orderAmount.subtract(discount));
         result.put("couponId", selected == null ? null : selected.getCouponId());
         result.put("coupons", coupons);
         return result;
@@ -167,10 +169,12 @@ public class H5OrderServiceImpl implements IH5OrderService
         GasStation station = stationMapper.selectStationById(gun.getStationId());
         if (station == null || !"0".equals(station.getStatus())) { throw new ServiceException("站点已停用，无法下单"); }
         GasOrder order = newOrder(user.getMemberId(), gun, station, price, orderAmount);
-        inventoryService.checkOrderAvailable(station.getStationId(), gun.getGasType(), order.getEstVolume());
+        if (!order.isRehearsal()) inventoryService.checkOrderAvailable(station.getStationId(), gun.getGasType(), order.getEstVolume());
+        if (order.isRehearsal() && couponId != null) throw new ServiceException("演练订单不使用优惠券");
         GasCoupon coupon = couponService.lockUsable(couponId, user.getMemberId(), station.getBuyerId(), orderAmount);
         order.setRequestId(normalizedRequestId);
         applyCoupon(order, coupon);
+        if (order.isRehearsal()) order.setPayAmount(BigDecimal.ZERO);
         order.setStatus(GasOrder.STATUS_WAIT_PAY);
         order.setExpireAt(plusMinutes(payTimeoutMinutes()));
         orderMapper.insertOrder(order);
@@ -192,7 +196,7 @@ public class H5OrderServiceImpl implements IH5OrderService
     private GasOrder newOrder(Long memberId, GasGun gun, GasStation station, GasGunPrice price, BigDecimal amount)
     {
         GasOrder order = new GasOrder();
-        order.setOrderNo(generateOrderNo());
+        order.setOrderNo(generateOrderNo(orderMapper.isRehearsalDatabase()));
         order.setSource(GasOrder.SOURCE_SELF);
         order.setBuyerId(station.getBuyerId());
         order.setStationId(station.getStationId());
@@ -250,6 +254,7 @@ public class H5OrderServiceImpl implements IH5OrderService
         {
             throw new ServiceException("代下单确认已超时，请让加气员重新下单");
         }
+        if (order.isRehearsal() && couponId != null) throw new ServiceException("演练订单不使用优惠券");
         GasCoupon coupon = couponService.lockUsable(couponId, user.getMemberId(), order.getBuyerId(), order.getOrderAmount());
         if (coupon != null)
         {
@@ -288,6 +293,24 @@ public class H5OrderServiceImpl implements IH5OrderService
     @Override
     public Map<String, Object> pay(H5User user, String orderNo)
     {
+        if (orderNo != null && orderNo.startsWith("TR"))
+        {
+            return transactionTemplate.execute(status -> {
+                requireActiveMember(user);
+                GasOrder order = orderMapper.selectOrderByNoForUpdate(orderNo);
+                requireOrderOwner(user, order);
+                if (!order.isRehearsal() || !orderMapper.isRehearsalDatabase())
+                    throw new ServiceException("演练订单仅限独立演练库");
+                if (!GasOrder.DRILL_READY.equals(order.getStatus()) && !GasOrder.DRILL_DONE.equals(order.getStatus()))
+                {
+                    if (orderMapper.confirmRehearsal(order.getOrderId()) != 1)
+                        throw new ServiceException("演练订单无法确认，请刷新订单状态");
+                    insertLog(order.getOrderId(), GasOrder.STATUS_WAIT_PAY, GasOrder.DRILL_READY,
+                            "DRILL_CONFIRM", "MEMBER", orderNo, "演练确认，无收款");
+                }
+                return Map.of("orderNo", orderNo, "payAmount", BigDecimal.ZERO, "rehearsal", true);
+            });
+        }
         PayLaunchRequest request;
         synchronized (payLocks[Math.floorMod(orderNo.hashCode(), payLocks.length)])
         {
@@ -299,6 +322,8 @@ public class H5OrderServiceImpl implements IH5OrderService
                 if (order.getExpireAt() != null && order.getExpireAt().before(new Date())) { throw new ServiceException("订单已超时，请重新下单"); }
                 GasBuyerMerchant merchant = merchantMapper.selectMerchantByBuyerId(order.getBuyerId());
                 if (merchant == null || !"0".equals(merchant.getStatus())) { throw new ServiceException("站点收款商户未配置或已停用，请联系站点"); }
+                if (orderMapper.isRehearsalDatabase()) throw new ServiceException("演练库不能发起真实支付");
+                gatewayRouter.route(merchant);
                 GasPayTxn txn = txnMapper.selectPayingByOrderId(order.getOrderId());
                 if (txn == null)
                 {
@@ -329,6 +354,7 @@ public class H5OrderServiceImpl implements IH5OrderService
     {
         GasPayTxn txn = txnMapper.selectByOutTradeNo(outTradeNo);
         if (txn == null) { log.warn("支付回调：交易号不存在 outTradeNo={}", outTradeNo); return "fail: txn not found"; }
+        if (!"REAL".equals(txn.getGatewayModeSnapshot()) || orderMapper.isRehearsalDatabase()) return "fail: unverified route";
         if (merchantId == null || !merchantId.equals(txn.getMerchantId()))
         {
             log.error("支付回调商户不一致 outTradeNo={} pathMerchant={} txnMerchant={}", outTradeNo, merchantId, txn.getMerchantId());
@@ -439,7 +465,8 @@ public class H5OrderServiceImpl implements IH5OrderService
         requireActiveMember(user);
         GasOrder order = requireOwnedOrder(user, orderNo);
         order = orderMapper.selectOrderByIdForUpdate(order.getOrderId());
-        if (!GasOrder.STATUS_PAID.equals(order.getStatus())) { throw new ServiceException("订单未支付，无核销码"); }
+        if (!order.canPresentRedeemCode() || !orderMapper.hasRedemptionEvidence(order))
+            throw new ServiceException("订单当前状态不能出示核销码");
         return currentToken(GasDynamicToken.TYPE_REDEEM, order.getOrderId(), refresh);
     }
 
@@ -554,7 +581,7 @@ public class H5OrderServiceImpl implements IH5OrderService
         orderLogMapper.insertLog(entry);
     }
 
-    private static String generateOrderNo() { return "SO" + com.gas.common.utils.DateUtils.dateTimeNow("yyyyMMddHHmmss") + String.format("%04d", RANDOM.nextInt(10000)); }
+    private static String generateOrderNo(boolean rehearsal) { return (rehearsal ? "TRS" : "SO") + com.gas.common.utils.DateUtils.dateTimeNow("yyyyMMddHHmmss") + String.format("%04d", RANDOM.nextInt(10000)); }
     private static Date plusMinutes(int minutes) { return Date.from(LocalDateTime.now().plusMinutes(minutes).atZone(ZoneId.systemDefault()).toInstant()); }
     private static Date plusSeconds(int seconds) { return Date.from(LocalDateTime.now().plusSeconds(seconds).atZone(ZoneId.systemDefault()).toInstant()); }
     private static Date minusSeconds(int seconds) { return Date.from(LocalDateTime.now().minusSeconds(seconds).atZone(ZoneId.systemDefault()).toInstant()); }

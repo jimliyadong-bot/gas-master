@@ -7,6 +7,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.mock.env.MockEnvironment;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.gas.common.exception.ServiceException;
@@ -21,6 +22,20 @@ class LocalPhoneLoginTest {
     private static final String PHONE = "13800000001";
     private final JdbcTemplate db = mock(JdbcTemplate.class);
     private final H5IdentitySessions identities = mock(H5IdentitySessions.class);
+
+    @Test void rejectsRemoteRedisUrlEvenWhenHostIsPinnedToLoopback() {
+        var env = new MockEnvironment().withProperty("spring.data.redis.host", "127.0.0.1")
+                .withProperty("spring.data.redis.url", "redis://user:test-value@remote.example:6380/3");
+        var error = assertThrows(IllegalStateException.class, () -> LocalPhoneLogin.requireLocalRedisUrl(env));
+        assertEquals("本地手机号登录仅允许回环地址的 spring.data.redis.url", error.getMessage());
+        assertNull(error.getCause());
+    }
+
+    @Test void acceptsLocalRedisUrlAndPreservesDatabaseAndAuthentication() {
+        var env = new MockEnvironment().withProperty("spring.data.redis.url", "redis://:test-value@[::1]/3");
+        LocalPhoneLogin.requireLocalRedisUrl(env);
+        assertEquals("redis://:test-value@[::1]:6379/3", env.getProperty("spring.data.redis.url"));
+    }
 
     private void matchingRows(int count) throws Exception {
         var row = mock(ResultSet.class);
@@ -64,9 +79,13 @@ class LocalPhoneLoginTest {
         var tokens = mock(H5TokenService.class);
         ReflectionTestUtils.setField(controller, "tokenService", tokens);
         when(tokens.issue(user)).thenReturn("fixture-token");
-        String code = controller.issueLoginCode(user);
+        String proof = java.util.UUID.randomUUID().toString();
+        String code = controller.issueLoginCode(user, proof);
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.setCookies(new jakarta.servlet.http.Cookie("gas_wx_" + code, proof));
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
         assertTrue(code.matches("[0-9a-f]{32}"));
-        assertEquals("fixture-token", controller.exchange(code).get("data"));
-        assertNotEquals(0, controller.exchange(code).get("code"));
+        assertEquals("fixture-token", controller.exchange(code, request, response).get("data"));
+        assertNotEquals(0, controller.exchange(code, request, response).get("code"));
     }
 }

@@ -123,6 +123,9 @@ public class RedisShiroCacheManager implements NamedCacheManager, SessionRegistr
     @Override
     public void removeSession(String loginName, String sessionId)
     {
+        // Anonymous sessions have no per-user queue. Do not fabricate a cache key
+        // (e.g. "null") or weaken the key validation used by other caches.
+        if (loginName == null || loginName.isBlank()) return;
         redis.execute(REMOVE_SESSION, List.of(key(USERS, loginName)), sessionId);
     }
 

@@ -1,8 +1,7 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="我的优惠券" left-arrow @click-left="$router.back()" />
-    <PageIntro icon="ticket" tone="orange" eyebrow="MY COUPONS" title="让每次加气，多一份实惠" description="优惠不叠加，每笔订单最多使用一张。" compact />
-    <van-tabs v-model:active="active" @change="load">
+    <van-tabs v-model:active="active" class="coupon-tabs" @change="load">
       <van-tab title="未使用" />
       <van-tab title="已使用" />
       <van-tab title="已过期" />
@@ -12,31 +11,32 @@
         <div class="coupon-heading">
           <div class="coupon-value">
             <div class="coupon-amount"><small>¥</small>{{ coupon.faceValue }}</div>
-            <span>加气优惠券</span>
+            <span>{{ Number(coupon.thresholdAmount) > 0 ? `满${coupon.thresholdAmount}元可用` : '无门槛' }}</span>
           </div>
           <div class="coupon-copy">
-            <span class="pill">{{ active === 0 ? '未使用' : active === 1 ? '已使用' : '已过期' }}</span>
             <h2>{{ coupon.templateName }}</h2>
-            <p>{{ coupon.buyerName }}</p>
+            <p v-if="coupon.buyerName">限 {{ coupon.buyerName }} 使用</p>
           </div>
         </div>
-        <van-cell title="使用门槛" :value="Number(coupon.thresholdAmount) > 0 ? `满${coupon.thresholdAmount}元可用` : '无门槛'" />
-        <van-cell title="有效期至" :value="coupon.expireAt" />
+        <div class="coupon-validity"><AppIcon name="clock" :size="13" /><span>有效期至 {{ coupon.expireAt }}</span></div>
         <van-cell v-if="coupon.orderNo" title="使用订单" :value="coupon.orderNo" is-link @click="$router.push(`/order/${coupon.orderNo}`)" />
         <van-cell v-if="coupon.usedAt" title="锁券/使用时间" :value="coupon.usedAt" />
       </van-cell-group>
     </van-list>
-    <van-empty v-if="loaded && !loading && !loadError && coupons.length === 0" description="暂无此类优惠券" />
-    <van-empty v-if="loadError && !loading" description="优惠券加载失败">
+    <van-empty v-if="loaded && !loading && !loadError && coupons.length === 0" class="coupon-empty" description="暂无此类优惠券">
+      <template #image><AppIcon name="ticket" :size="34" /></template>
+    </van-empty>
+    <van-empty v-if="loadError && !loading" class="coupon-empty" description="优惠券加载失败">
       <van-button round type="primary" size="small" @click="load">重新加载</van-button>
     </van-empty>
-    <div v-if="active === 0" class="tip">每单最多使用一张；可用范围以订单所属采购商和金额门槛为准。</div>
+    <div v-if="active === 0 && coupons.length" class="coupon-tip">每单限用一张，下单时选择符合条件的优惠券。</div>
   </div>
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { myCoupons } from '../api/h5'
+import AppIcon from '../components/AppIcon.vue'
 
 const active = ref(0)
 const coupons = ref([])
@@ -64,39 +64,41 @@ async function load() {
   }
 }
 onMounted(load)
+onUnmounted(() => { requestSequence++ })
 </script>
 
 <style scoped>
+.coupon-tabs { margin-top: 12px; }
+.coupon-tabs :deep(.van-tabs__nav) { padding: 4px; height: 44px; box-sizing: border-box; }
+.coupon-tabs :deep(.van-tabs__wrap) { height: 44px; }
+.coupon-tabs :deep(.van-tab) { height: 34px; min-height: 34px; font-size: 13px; }
+.coupon-tabs :deep(.van-tabs__content) { display: none; }
+.coupon-empty { margin: 28px 16px 0; padding: 24px 16px; border: 0; background: transparent; box-shadow: none; }
+.coupon-empty :deep(.van-empty__image) { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: #e8eef6; color: #8b9bb2; opacity: 1; }
+.coupon-empty :deep(.van-empty__description) { margin-top: 14px; padding: 0; font-size: 13px; }
+.coupon-validity { display: flex; align-items: center; gap: 6px; padding: 10px 14px; font-size: 11px; line-height: 1.6; color: var(--muted); }
+.coupon-validity svg { flex-shrink: 0; }
+.coupon-validity span { min-width: 0; overflow-wrap: anywhere; }
+.coupon-card :deep(.van-cell) { padding: 8px 14px; font-size: 12px; }
+.coupon-tip { margin: 14px 20px; padding: 0; font-size: 11px; line-height: 1.6; color: var(--muted); }
 .coupon-card {
   margin-top: 12px;
   border: 1px solid #f2dec7;
-  overflow: visible;
+  overflow: hidden;
+  border-radius: 14px;
+  box-shadow: none;
 }
 .coupon-heading {
   position: relative;
   display: flex;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
-  padding: 18px 16px;
-  border-radius: 16px 16px 0 0;
-  background: linear-gradient(125deg, #fff1df 0%, #fff9f2 100%);
-  border-bottom: 1.5px dashed #ebd2b5;
+  padding: 16px 14px;
+  background: #fff9f1;
+  border-bottom: 1px dashed #ebd2b5;
 }
-.coupon-heading::before,
-.coupon-heading::after {
-  content: '';
-  position: absolute;
-  bottom: -9px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--page);
-  border: 1px solid #f2dec7;
-}
-.coupon-heading::before { left: -9px; }
-.coupon-heading::after { right: -9px; }
 .coupon-value {
-  min-width: 92px;
+  min-width: 80px;
   max-width: 44%;
   padding-right: 12px;
   border-right: 1px dashed #ebd2b5;
@@ -119,23 +121,14 @@ onMounted(load)
   margin-top: 5px;
 }
 .coupon-copy { min-width: 0; flex: 1; }
-.coupon-copy h2 { font-size: 15px; font-weight: 700; color: var(--ink); margin: 7px 0 3px; overflow-wrap: anywhere; }
+.coupon-copy h2 { font-size: 14px; font-weight: 700; color: var(--ink); margin: 0 0 5px; overflow-wrap: anywhere; }
 .coupon-copy p { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.coupon-copy .pill {
-  background: rgba(255, 255, 255, 0.85);
-  border: 1px solid #f2d5b2;
-  color: #b55913;
-  font-size: 10px;
-}
 .coupon-card--inactive { border-color: var(--line); }
 .coupon-card--inactive .coupon-heading {
-  background: linear-gradient(125deg, #eef2f7 0%, #f7f9fc 100%);
+  background: #f7f9fc;
   border-bottom-color: #d6dfeb;
 }
-.coupon-card--inactive .coupon-heading::before,
-.coupon-card--inactive .coupon-heading::after { border-color: var(--line); }
 .coupon-card--inactive .coupon-value { border-right-color: #d6dfeb; }
 .coupon-card--inactive .coupon-amount,
-.coupon-card--inactive .coupon-value span,
-.coupon-card--inactive .pill { color: #748499; border-color: #d6dfeb; }
+.coupon-card--inactive .coupon-value span { color: #748499; border-color: #d6dfeb; }
 </style>

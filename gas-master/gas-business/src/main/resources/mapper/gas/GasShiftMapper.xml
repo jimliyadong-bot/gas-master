@@ -22,15 +22,40 @@
         <result property="stationName" column="station_name"/>
     </resultMap>
 
-    <sql id="columns">
+    <sql id="shiftInfo">
         s.shift_id, s.station_id, s.user_id, s.h5_member_id, s.h5_binding_id, s.h5_auth_version, s.staff_name, s.started_at, s.ended_at,
-        s.active_flag, s.ended_by, s.end_reason, s.proxy_count, s.redeem_count,
-        s.cng_volume, s.lng_volume, s.pay_amount, st.station_name
+        s.active_flag, s.ended_by, s.end_reason, s.proxy_count
+    </sql>
+    <sql id="columns">
+        <include refid="com.gas.gas.mapper.GasShiftMapper.shiftInfo"/>, s.redeem_count, s.cng_volume, s.lng_volume, s.pay_amount, st.station_name
+    </sql>
+    <sql id="reportedColumns">
+        <include refid="com.gas.gas.mapper.GasShiftMapper.shiftInfo"/>, coalesce(audit.redeem_count,s.redeem_count) redeem_count,
+        coalesce(audit.cng_volume,s.cng_volume) cng_volume, coalesce(audit.lng_volume,s.lng_volume) lng_volume,
+        coalesce(audit.pay_amount,s.pay_amount) pay_amount, st.station_name
+    </sql>
+    <!-- Correct the displayed totals only when a closed shift contains unverified completions.
+         The original handover snapshot stays intact. -->
+    <sql id="auditClosedShift">
+        left join lateral (
+            select count(receipt.verified) redeem_count,
+                   coalesce(sum(case when receipt.verified=1 and o.gas_type='CNG' then o.actual_volume end),0) cng_volume,
+                   coalesce(sum(case when receipt.verified=1 and o.gas_type='LNG' then o.actual_volume end),0) lng_volume,
+                   coalesce(sum(case when receipt.verified=1 then o.pay_amount end),0) pay_amount
+            from gas_order o
+            left join lateral (
+                select 1 verified from gas_pay_txn t
+                where <include refid="com.gas.gas.mapper.GasOrderMapper.verifiedReceiptMatch"/> limit 1
+            ) receipt on true
+            where s.active_flag is null and o.completed_shift_id=s.shift_id and o.completed_at is not null
+            having count(*) &gt; count(receipt.verified)
+        ) audit on true
     </sql>
 
     <select id="selectShiftById" resultMap="GasShiftResult">
-        select <include refid="columns"/> from gas_shift s
+        select <include refid="reportedColumns"/> from gas_shift s
         left join gas_station st on s.station_id = st.station_id
+        <include refid="auditClosedShift"/>
         where s.shift_id = #{shiftId}
     </select>
 
@@ -65,8 +90,9 @@
     </select>
 
     <select id="selectShiftList" resultMap="GasShiftResult">
-        select <include refid="columns"/> from gas_shift s
+        select <include refid="reportedColumns"/> from gas_shift s
         left join gas_station st on s.station_id = st.station_id
+        <include refid="auditClosedShift"/>
         <where>
             <if test="params.m5StationScope != null">and s.station_id = #{params.m5StationScope}</if>
             <if test="stationId != null and stationId != 0">and s.station_id = #{stationId}</if>
@@ -80,13 +106,14 @@
 
     <select id="selectShiftSummary" resultMap="GasShiftResult">
         select proxy.proxy_count, done.redeem_count, done.cng_volume, done.lng_volume, done.pay_amount
-        from (select count(1) as proxy_count from gas_order where created_shift_id = #{shiftId}) proxy
+        from (select count(1) as proxy_count from gas_order where created_shift_id = #{shiftId} and order_no not like 'TR%') proxy
         join (
             select count(1) as redeem_count,
                    coalesce(sum(case when gas_type = 'CNG' then actual_volume else 0 end), 0) as cng_volume,
                    coalesce(sum(case when gas_type = 'LNG' then actual_volume else 0 end), 0) as lng_volume,
                    coalesce(sum(pay_amount), 0) as pay_amount
-            from gas_order where completed_shift_id = #{shiftId} and status = 'COMPLETED'
+            from gas_order o where o.completed_shift_id = #{shiftId} and o.completed_at is not null
+              and <include refid="com.gas.gas.mapper.GasOrderMapper.verifiedPaymentExists"/>
         ) done on 1 = 1
     </select>
 

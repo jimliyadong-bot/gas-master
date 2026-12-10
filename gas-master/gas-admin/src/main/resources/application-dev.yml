@@ -1,6 +1,20 @@
+gas:
+  redis:
+    namespace: ${GAS_REDIS_NAMESPACE:gas:cache:v2}
+
 spring:
   config:
     import: "optional:file:${LOCALAPPDATA:${user.home}/.config}/gas/local-backend/local.private.properties"
+  data:
+    redis:
+      # 设置本环境的 Redis。可直接编辑各项，也可用 GAS_DEV_REDIS_* 覆盖。
+      host: "${GAS_DEV_REDIS_HOST:127.0.0.1}"
+      port: "${GAS_DEV_REDIS_PORT:6379}"
+      database: "${GAS_DEV_REDIS_DATABASE:0}"
+      username: "${GAS_DEV_REDIS_USERNAME:}"
+      password: "${GAS_DEV_REDIS_PASSWORD:}"
+      ssl:
+        enabled: "${GAS_DEV_REDIS_SSL_ENABLED:false}"
   datasource:
     druid:
       master:

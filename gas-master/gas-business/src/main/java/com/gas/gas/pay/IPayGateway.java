@@ -8,9 +8,6 @@ import com.gas.gas.domain.GasPayTxn;
 /**
  * 支付网关抽象（拉卡拉收银台 / JSAPI，最终接入方式待定——Dev_Plan 阶段5）
  *
- * <p>阶段5以 {@link MockPayGateway} 走通全链路；真实拉卡拉实现（收银台与 JSAPI）
- * 待商户号/证书具备后补齐，接口保持不变。</p>
- *
  * @author gas
  */
 public interface IPayGateway
@@ -18,7 +15,7 @@ public interface IPayGateway
     /**
      * 发起支付：返回前端可用的支付入口
      *
-     * @return payUrl：跳转型（收银台/mock 收银台）；payParams：JSAPI 调起参数（可空）
+     * @return payUrl：跳转型（收银台）；payParams：JSAPI 调起参数（可空）
      */
     PayLaunch launch(GasPayTxn txn, GasBuyerMerchant merchant, GasOrder order);
 
@@ -32,7 +29,7 @@ public interface IPayGateway
      * 重试复用同一refundNo和完整请求，不允许由异常推导终态失败。
      * 真实适配器必须保证渠道按refundNo跨请求/跨进程资金幂等，异参拒绝；
      * UNKNOWN不是“尚未退款”的证明，同号重发的安全性依赖该渠道幂等保证。
-     * 未实现时明确不支持，绝不自动走mock或返回伪造的FAILED_FINAL。
+     * 未实现时明确不支持，绝不返回伪造的FAILED_FINAL。
      */
     default RefundResult refund(GasBuyerMerchant merchant, RefundRequest request)
     {

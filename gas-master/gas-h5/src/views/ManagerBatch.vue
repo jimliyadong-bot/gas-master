@@ -1,9 +1,10 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="采购批次与补货" left-arrow @click-left="$router.push('/manager')" />
-    <van-empty v-if="error" image="error" :description="error"><van-button plain :disabled="submitting" @click="initialize">重新加载</van-button></van-empty>
+    <van-empty image-size="64" v-if="error" image="error" :description="error"><van-button plain :disabled="submitting" @click="initialize">重新加载</van-button></van-empty>
+    <div v-if="!batch && !error" class="manager-loading" role="status"><van-loading size="20">正在加载采购批次</van-loading></div>
     <template v-if="batch && !error">
-      <PageIntro icon="stock" tone="navy" eyebrow="PURCHASE & RECEIPTS" title="每次到货，清晰入账" :description="`${batch.stationName} · ${batch.gasType}采购批次`" compact />
+
 
       <section class="quota-card">
         <div class="quota-card__top">
@@ -17,23 +18,23 @@
         <p>累计到货 {{ batch.receivedQty }} / 采购 {{ batch.qty }} {{ unit }}</p>
       </section>
 
-      <van-cell-group inset title="采购批次">
+      <details class="batch-details"><summary>采购批次 <span>{{ batch.batchNo }}</span></summary>
+      <van-cell-group inset>
         <van-cell title="批次号" :value="batch.batchNo" />
         <van-cell title="站点 / 采购商" :value="`${batch.stationName} / ${batch.buyerName}`" />
         <van-cell title="气种 / 采购日期" :value="`${batch.gasType} / ${batch.purchaseDate}`" />
-        <van-cell title="采购数量" :value="`${batch.qty} ${unit}`" />
-        <van-cell title="累计到货" :value="`${batch.receivedQty} ${unit}`" />
-        <van-cell title="剩余可到货额度" :value="`${formatQuantity(remaining)} ${unit}`" value-class="quota-value" />
         <van-cell title="采购单价 / 金额" :value="`¥${batch.unitPrice} / ¥${batch.amount}`" />
         <van-cell title="备注" :value="batch.remark || '-'" />
       </van-cell-group>
 
+      </details>
       <van-cell-group inset title="本站该气种库存">
         <van-cell title="可用 / 预占" :value="inventory ? `${inventory.available} / ${inventory.reserved} ${unit}` : '尚未入库'" />
         <van-cell v-if="inventory" title="累计实际消耗" :value="`${inventory.consumed} ${unit}`" />
       </van-cell-group>
 
       <van-notice-bar wrapable text="累计到货不得超过采购数量；销售消耗不会恢复到货额度。超出部分请另建采购批次。" />
+      <van-notice-bar v-if="submissionMessage" role="alert" wrapable :text="submissionMessage" />
       <van-notice-bar v-if="pending" wrapable text="存在结果未确认的补货，内容已锁定。请重试原提交，不要重新录入；服务端保证只入库一次。" />
       <van-notice-bar v-if="savedReceiptId" class="notice-success" role="status" wrapable :text="`补货已成功，入库记录 #${savedReceiptId}。无需后台审核。`" />
 
@@ -49,7 +50,7 @@
           <van-button block round type="primary" class="manager-submit-btn" native-type="submit" :loading="submitting" :disabled="needsRefresh">{{ pending ? '重试原补货提交' : '核对并提交入库' }}</van-button>
         </div>
       </van-form>
-      <van-empty v-else-if="ready && !pending" description="本批次已无可到货额度；新的补货请另建批次" />
+      <van-empty image-size="64" v-else-if="ready && !pending" description="本批次已无可到货额度；新的补货请另建批次" />
 
       <div class="actions"><van-button block round plain :loading="loading" @click="refresh">刷新批次与入库记录</van-button></div>
       <van-notice-bar v-if="refreshError" wrapable :text="refreshError" />
@@ -58,7 +59,7 @@
         <van-cell v-for="receipt in receipts" :key="receipt.receiptId" :title="`${receipt.qty} ${unit} · ${receipt.receivedAt}`"
           :label="`操作人：${receipt.createBy} · 余量 ${receipt.remain} ${unit}${receipt.remark ? ' · ' + receipt.remark : ''}`" />
       </van-cell-group>
-      <van-empty v-if="!loading && !receipts.length && !refreshError" description="暂无到货记录" />
+      <van-empty image-size="64" v-if="!loading && !receipts.length && !refreshError" description="暂无到货记录" />
       <div class="actions" v-if="total > 10"><van-pagination :model-value="page" :total-items="total" :items-per-page="10" mode="simple" @change="changePage" /></div>
     </template>
   </div>
@@ -77,6 +78,7 @@ const batchId = String(useRoute().params.batchId)
 const batch = ref(null), inventory = ref(null), receipts = ref([]), total = ref(0), page = ref(1)
 const emptyFields = () => ({ qty: '', receivedAt: localDateTime(), remark: '' })
 const fields = ref(emptyFields())
+const submissionMessage = ref('')
 const ready = ref(false), error = ref(''), refreshError = ref(''), loading = ref(false)
 const submitting = ref(false), pending = ref(false), needsRefresh = ref(false), savedReceiptId = ref(null)
 const unit = computed(() => batch.value?.gasType === 'CNG' ? 'm³' : 'kg')
@@ -112,7 +114,7 @@ async function refresh() {
 }
 async function initialize() {
   if (submitting.value) return
-  error.value = ''; ready.value = false; pending.value = false; savedReceiptId.value = null
+  submissionMessage.value = ''; error.value = ''; ready.value = false; pending.value = false; savedReceiptId.value = null
   fields.value = emptyFields(); listSequence++; refreshSequence++
   let session
   try {
@@ -140,6 +142,7 @@ async function submit() {
   const values = { ...fields.value }
   // 结果未确认时必须允许重试，即使上次成功已用完额度，也应由幂等接口返回原记录。
   if (!pending.value && quantityUnits(values.qty) > remaining.value) { showToast('累计到货不能超过采购量，超出部分请另建批次'); return }
+  submissionMessage.value = ''
   submitting.value = true
   try {
     session.assertCurrent()
@@ -155,13 +158,19 @@ async function submit() {
       result = await receiveStationBatch(batchId, { ...saved.fields, receivedAt: time.length === 16 ? `${time}:00` : time, requestId: saved.requestId }, session)
     } catch (e) {
       if (!alive || identity !== session) return
-      try { pending.value = activeDraft.failed(saved, e).pending }
+      try {
+        pending.value = activeDraft.failed(saved, e).pending
+        submissionMessage.value = e.code === 'INVALID_H5_RESPONSE' ? e.message : ''
+      }
       catch { error.value = '无法保存提交状态，请刷新核查；原提交凭据已保留' }
       return
     }
     if (!alive || identity !== session) return
     session.assertCurrent()
-    if (result?.code !== 0 || !result?.data?.receiptId) throw new Error('未取得有效入库结果，请刷新后重试原提交')
+    if (result?.code !== 0 || !result?.data?.receiptId) {
+      submissionMessage.value = '未取得有效入库结果，请刷新后重试原提交'
+      return
+    }
     try { activeDraft.complete() }
     catch { error.value = `入库 #${result.data.receiptId} 已成功，本地凭据清理失败；请刷新核查原提交` }
     if (!alive) return
@@ -178,9 +187,16 @@ onUnmounted(() => { alive = false; listSequence++; refreshSequence++; window.rem
 </script>
 
 <style scoped>
+.manager-loading { padding: 32px 16px; text-align: center; }
+.batch-details { margin: 12px 16px; background: #fff; border-radius: 14px; overflow: hidden; }
+.batch-details summary { padding: 14px; cursor: pointer; font-size: 14px; font-weight: 600; }
+.batch-details summary span { float: right; max-width: 65%; overflow-wrap: anywhere; font-size: 12px; color: var(--muted); }
+:deep(.van-field__label) { width: 76px; }
+:deep(.van-button) { min-height: 40px; }
+
 .quota-card {
-  margin: 0 16px 14px;
-  padding: 20px 18px;
+  margin: 12px 16px;
+  padding: 16px;
   border-radius: 20px;
   color: #ffffff;
   background: linear-gradient(135deg, #101d3a 0%, #20376c 60%, #2d4d91 100%);
@@ -204,7 +220,7 @@ onUnmounted(() => { alive = false; listSequence++; refreshSequence++; window.rem
 .quota-card > strong {
   display: block;
   color: #ffffff;
-  font-size: 34px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.03em;
   margin: 8px 0 12px;

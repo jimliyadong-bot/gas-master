@@ -43,13 +43,14 @@ async function pageFor(profile) {
   const calls = []
   await page.route('**/api/h5/**', async route => {
     const path = new URL(route.request().url()).pathname; calls.push(path)
-    if (path === '/api/h5/wx/login-options') return route.fulfill({ json: { code: 0, data: { mockMode: false, users: [] } } })
     if (path === '/api/h5/c/me') return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ code: 0, data: profile }) })
+    if (path === '/api/h5/c/order/list') return route.fulfill({ json: { code: 0, rows: [] } })
+    if (path === '/api/h5/s/workbench') return route.fulfill({ json: { code: 0, data: { myShift: false, activeShift: null } } })
     return route.fulfill({ status: 500, body: '{}' })
   })
   return { context, page, calls }
 }
-for (const [role, button] of [['MEMBER', '我的订单 / 下单'], ['STAFF', '员工工作台'], ['STATION_ADMIN', '本站采购 / 补货 / 库存']]) {
+for (const [role, button] of [['MEMBER', '扫码加气'], ['STAFF', '员工工作台'], ['STATION_ADMIN', '本站采购 / 补货 / 库存']]) {
   test(`browser home entry follows live ${role} identity`, { skip: !enabled }, async () => {
     const { context, page } = await pageFor(me(role))
     try {
@@ -59,12 +60,12 @@ for (const [role, button] of [['MEMBER', '我的订单 / 下单'], ['STAFF', '�
     } finally { await context.close() }
   })
 }
-test('browser phone gate and unauthorized work routes never request work data', { skip: !enabled }, async () => {
+test('browser phone gate and unauthorized routes only request data allowed at the destination', { skip: !enabled }, async () => {
   for (const [profile, path, destination] of [[me('MEMBER', false), '/staff', '/bind'], [me(), '/staff', '/staff/bind'], [me(), '/manager', '/index'], [me('STAFF'), '/orders', '/index']]) {
     const { context, page, calls } = await pageFor(profile)
     try {
       await page.goto(origin + path); await page.waitForURL(origin + destination)
-      assert.equal(calls.some(p => /^\/api\/h5\/[sm]\//.test(p)), false)
+      assert.equal(calls.some(p => /^\/api\/h5\/[sm]\//.test(p) && !(profile.role === 'STAFF' && p === '/api/h5/s/workbench')), false)
       assert.equal(await page.locator('input[type=password]').count(), 0)
     } finally { await context.close() }
   }
@@ -72,7 +73,7 @@ test('browser phone gate and unauthorized work routes never request work data', 
 test('browser old 401 cannot clear newly selected token', { skip: !enabled }, async () => {
   const { context, page } = await pageFor(me())
   try {
-    await page.goto(origin + '/index'); await page.getByRole('button', { name: '我的订单 / 下单', exact: true }).waitFor()
+    await page.goto(origin + '/index'); await page.getByRole('button', { name: '扫码加气', exact: true }).waitFor()
     let held, start
     const started = new Promise(resolve => { start = resolve })
     await page.route('**/api/h5/owned-held', route => { held = route; start() })

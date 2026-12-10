@@ -6,6 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Date;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -76,7 +78,16 @@ public class H5StationServiceImpl implements IH5StationService
     @Override
     public Map<String, Object> batches(H5User user, int page, int size, String gasType, String batchNo)
     {
+        return batches(user, page, size, gasType, batchNo, null, null);
+    }
+
+    @Override
+    public Map<String, Object> batches(H5User user, int page, int size, String gasType, String batchNo, String beginDate, String endDate)
+    {
         identityService.requireWorkUser(user, true);
+        String begin = batchDate(beginDate), end = batchDate(endDate);
+        if (!begin.isEmpty() && !end.isEmpty() && begin.compareTo(end) > 0)
+            throw new ServiceException("开始日期不能晚于结束日期");
         if (gasType != null && !gasType.isEmpty() && !"CNG".equals(gasType) && !"LNG".equals(gasType))
             throw new ServiceException("气种只能为CNG或LNG");
         if (batchNo != null && batchNo.length() > 32) throw new ServiceException("批次号最多32个字符");
@@ -84,7 +95,23 @@ public class H5StationServiceImpl implements IH5StationService
         query.setStationId(user.getStationId());
         query.setGasType(gasType);
         query.setBatchNo(batchNo == null ? null : batchNo.trim());
-        return page(page, size, () -> batchMapper.selectBatchList(query));
+        query.getParams().put("beginDate", begin);
+        query.getParams().put("endDate", end);
+        Map<String, Object> result = new LinkedHashMap<>(page(page, size, () -> batchMapper.selectBatchList(query)));
+        result.put("filters", Map.of("beginDate", begin, "endDate", end));
+        return result;
+    }
+
+    private String batchDate(String value)
+    {
+        if (value == null || value.isBlank()) return "";
+        try
+        {
+            if (!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}") || value.startsWith("0000"))
+                throw new DateTimeParseException("invalid date", value, 0);
+            return LocalDate.parse(value).toString();
+        }
+        catch (DateTimeParseException e) { throw new ServiceException("采购日期格式不正确，请使用有效的年月日"); }
     }
 
     @Override

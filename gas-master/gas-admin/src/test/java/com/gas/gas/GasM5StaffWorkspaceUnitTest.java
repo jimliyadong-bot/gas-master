@@ -18,22 +18,22 @@ class GasM5StaffWorkspaceUnitTest {
     GasShiftMapper totals=mock(GasShiftMapper.class);
     GasStaffWorkspaceMapper mapper=mock(GasStaffWorkspaceMapper.class);
     StaffWorkspaceService service=new StaffWorkspaceService(auth,totals,mapper);
-    H5User user=H5User.staff("owned",20L,30L,H5User.ROLE_STAFF);
+    H5User user=H5User.identity(new com.gas.gas.identity.H5Identity.Principal(20, 4, 7L, 30L, H5User.ROLE_STAFF, true, "owned"));
     GasShift shift(boolean active) {
-        var s=new GasShift();s.setShiftId(9007199254740993L);s.setStationId(30L);s.setUserId(20L);
+        var s=new GasShift();s.setShiftId(9007199254740993L);s.setStationId(30L);s.setH5MemberId(20L);s.setH5BindingId(7L);s.setH5AuthVersion(4L);
         s.setActiveFlag(active?1:null);s.setProxyCount(2);s.setRedeemCount(1);s.setCngVolume(new BigDecimal("120"));s.setLngVolume(BigDecimal.ZERO);s.setPayAmount(new BigDecimal("260"));return s;
     }
     @Test void freshGuardPrecedesEveryRead() {
-        doThrow(new ServiceException("revoked")).when(auth).requireStaffUser(user);
+        doThrow(new ServiceException("revoked")).when(auth).requireWorkUser(user,false);
         assertThrows(ServiceException.class,()->service.pending(user,"PAID",1));
         assertThrows(ServiceException.class,()->service.history(user,1));
         assertThrows(ServiceException.class,()->service.summary(user,1L));verifyNoInteractions(mapper,totals);
     }
     @Test void pendingRequiresOwnActiveStationShift() {
         assertThrows(ServiceException.class,()->service.pending(user,"PAID",1));
-        var s=shift(true);s.setUserId(21L);when(auth.selectActiveByStation(30L)).thenReturn(s);
+        var s=shift(true);s.setH5MemberId(21L);when(auth.selectActiveByStation(30L)).thenReturn(s);
         assertThrows(ServiceException.class,()->service.pending(user,"PAID",1));
-        s.setUserId(20L);s.setStationId(31L);assertThrows(ServiceException.class,()->service.pending(user,"PAID",1));
+        s.setH5MemberId(20L);s.setStationId(31L);assertThrows(ServiceException.class,()->service.pending(user,"PAID",1));
         s.setStationId(30L);s.setActiveFlag(null);assertThrows(ServiceException.class,()->service.pending(user,"PAID",1));verifyNoInteractions(mapper);
     }
     @Test void pendingProjectionHasNoCapabilitiesOrCustomerData() {
@@ -70,10 +70,10 @@ class GasM5StaffWorkspaceUnitTest {
         for(Long id:Arrays.asList(null,0L,-1L))assertThrows(ServiceException.class,()->service.summary(user,id));verifyNoInteractions(mapper,totals);
     }
     @Test void existingShiftResponsesAlsoPreserveLargeIds() {
-        var s=shift(true);var tree=new ObjectMapper().valueToTree(s);assertEquals("9007199254740993",tree.path("shiftId").asText());assertTrue(tree.path("shiftId").isTextual());assertTrue(tree.path("stationId").isTextual());assertTrue(tree.path("userId").isTextual());
+        var s=shift(true);s.setH5MemberId(9007199254740993L);var tree=new ObjectMapper().valueToTree(s);assertEquals("9007199254740993",tree.path("shiftId").asText());assertTrue(tree.path("shiftId").isTextual());assertTrue(tree.path("stationId").isTextual());assertEquals("9007199254740993",tree.path("h5MemberId").textValue());assertTrue(tree.path("userId").isNull());
     }
-    @Test void queriesUseReadOnlyConsistentSnapshot() {
+    @Test void queriesAllowLiveIdentityRowLock() {
         var annotation=StaffWorkspaceService.class.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
-        assertTrue(annotation.readOnly());assertEquals(org.springframework.transaction.annotation.Isolation.REPEATABLE_READ,annotation.isolation());
+        assertFalse(annotation.readOnly());assertEquals(org.springframework.transaction.annotation.Isolation.READ_COMMITTED,annotation.isolation());
     }
 }

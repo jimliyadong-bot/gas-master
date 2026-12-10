@@ -41,6 +41,7 @@ try {
   await page.locator('.van-toast').waitFor({ state: 'hidden' })
   await page.screenshot({ path: join(f.output, 'staff-handover.png'), fullPage: true })
   await page.reload()
+  if (!await page.locator('.history-row').first().isVisible()) await page.getByTestId('shift-history').locator('summary').click()
   await page.locator('.history-row').click()
   await page.getByText('本人交班摘要 · 已存档', { exact: true }).waitFor()
   assert.equal(await page.getByTestId('shift-summary').textContent(), summary)
@@ -52,6 +53,7 @@ try {
   await page.screenshot({ path: join(f.output, 'staff-next-shift.png'), fullPage: true })
   // Real browser network outage, not an intercepted business response: failed reads clear old data.
   await context.setOffline(true)
+  if (!await page.locator('.history-row').first().isVisible()) await page.getByTestId('shift-history').locator('summary').click()
   await page.locator('.history-row').click()
   await page.locator('.van-notice-bar').filter({ hasText: '网络异常' }).waitFor()
   assert.equal(await page.getByTestId('pending-orders').count(), 0)

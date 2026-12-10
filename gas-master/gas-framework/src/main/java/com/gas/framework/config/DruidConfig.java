@@ -1,10 +1,13 @@
 package com.gas.framework.config;
 
 import java.io.IOException;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -18,7 +21,6 @@ import com.alibaba.druid.spring.boot4.autoconfigure.DruidDataSourceBuilder;
 import com.alibaba.druid.spring.boot4.autoconfigure.properties.DruidStatProperties;
 import com.alibaba.druid.util.Utils;
 import com.gas.common.enums.DataSourceType;
-import com.gas.common.utils.spring.SpringUtils;
 import com.gas.framework.config.properties.DruidProperties;
 import com.gas.framework.datasource.DynamicDataSource;
 import jakarta.servlet.Filter;
@@ -66,13 +68,21 @@ public class DruidConfig
             {
                 String variable = "GAS_DB_" + suffix;
                 String expected = environment.getProperty(variable);
+                String source = variable;
+                if (expected == null)
+                {
+                    String yaml = ProfileYaml.rawValue(environment, "prod", property, null);
+                    expected = yaml == null ? null : environment.resolveRequiredPlaceholders(yaml);
+                    source = "application-prod.yml";
+                }
                 if (!StringUtils.hasText(expected))
                 {
-                    throw new IllegalStateException("缺少数据库配置 " + variable);
+                    String missing = source.equals(variable) ? variable : property + "（application-prod.yml 或 " + variable + "）";
+                    throw new IllegalStateException("缺少数据库配置 " + missing);
                 }
                 if (!expected.equals(value))
                 {
-                    throw new IllegalStateException("生产数据库配置冲突：" + property + " 与 " + variable + " 不一致");
+                    throw new IllegalStateException("生产数据库配置冲突：" + property + " 与 " + source + " 不一致");
                 }
             }
             else if (!StringUtils.hasText(value))
@@ -93,30 +103,32 @@ public class DruidConfig
 
     @Bean(name = "dynamicDataSource")
     @Primary
-    public DynamicDataSource dataSource(DataSource masterDataSource)
+    public DynamicDataSource dataSource(@Qualifier("masterDataSource") DataSource master,
+            @Qualifier("slaveDataSource") ObjectProvider<DataSource> slaveProvider, Environment environment) throws SQLException
     {
-        Map<Object, Object> targetDataSources = new HashMap<>();
-        targetDataSources.put(DataSourceType.MASTER.name(), masterDataSource);
-        setDataSource(targetDataSources, DataSourceType.SLAVE.name(), "slaveDataSource");
-        return new DynamicDataSource(masterDataSource, targetDataSources);
+        DataSource slave = slaveProvider.getIfAvailable();
+        if (environment.matchesProfiles("prod"))
+        {
+            requireBusinessCatalog(master);
+            if (slave != null) requireBusinessCatalog(slave);
+        }
+        Map<Object, Object> dataSources = new HashMap<>();
+        dataSources.put(DataSourceType.MASTER.name(), master);
+        if (slave != null) dataSources.put(DataSourceType.SLAVE.name(), slave);
+        return new DynamicDataSource(master, dataSources);
     }
 
-    /**
-     * 设置数据源
-     * 
-     * @param targetDataSources 备选数据源集合
-     * @param sourceName 数据源名称
-     * @param beanName bean名称
-     */
-    public void setDataSource(Map<Object, Object> targetDataSources, String sourceName, String beanName)
+    private static void requireBusinessCatalog(DataSource source) throws SQLException
     {
-        try
+        try (var connection = source.getConnection();
+                var statement = connection.createStatement();
+                var rows = statement.executeQuery("select database()"))
         {
-            DataSource dataSource = SpringUtils.getBean(beanName);
-            targetDataSources.put(sourceName, dataSource);
-        }
-        catch (Exception e)
-        {
+            String catalog = rows.next() ? rows.getString(1) : null;
+            if (!StringUtils.hasText(catalog) || "gas_dev".equalsIgnoreCase(catalog) || "gas_rehearsal".equalsIgnoreCase(catalog))
+            {
+                throw new IllegalStateException("生产环境必须连接正式业务库，请检查数据库配置");
+            }
         }
     }
 
@@ -130,6 +142,10 @@ public class DruidConfig
     {
         // 获取web监控页面的参数
         DruidStatProperties.StatViewServlet config = properties.getStatViewServlet();
+        if (!StringUtils.hasText(config.getLoginUsername()) || !StringUtils.hasText(config.getLoginPassword()))
+        {
+            throw new IllegalStateException("启用 Druid 监控时必须配置独立的监控账号和密码");
+        }
         // 提取common.js的配置路径
         String pattern = config.getUrlPattern() != null ? config.getUrlPattern() : "/druid/*";
         String commonJsPattern = pattern.replaceAll("\\*", "js/common.js");

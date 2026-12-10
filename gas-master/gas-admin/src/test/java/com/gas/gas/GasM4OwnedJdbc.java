@@ -164,8 +164,9 @@ final class GasM4OwnedJdbc implements Operations,AutoCloseable {
                 denied(c,t,"create table "+schema(t)+".m4_forbidden_probe(id int)");
                 String payment="insert into "+table(t,"gas_pay_txn")+"(order_id,merchant_id,out_trade_no,amount,status,create_time,merchant_no_snapshot) values(1,1,'M4_PARTIAL_ROUTE',10,'SUCCESS',now(),'M4_SYNTHETIC')";
                 expectedSqlError(c,t,payment,3819);checks.add(t.lane()+":PARTIAL_ROUTE_REJECTED");
-                String valid="insert into "+table(t,"gas_pay_txn")+"(order_id,merchant_id,out_trade_no,amount,status,create_time,merchant_no_snapshot,merchant_channel_snapshot,currency_snapshot,gateway_mode_snapshot) values(1,1,'M4_SYNTHETIC_PAY',10,'SUCCESS',now(),'M4_SYNTHETIC','MOCK','CNY','MOCK')";
-                runtimeUpdate(c,t,valid);checks.add(t.lane()+":MOCK_ROUTE_ACCEPTED");
+                String valid="insert into "+table(t,"gas_pay_txn")+"(order_id,merchant_id,out_trade_no,amount,status,create_time,merchant_no_snapshot,merchant_channel_snapshot,currency_snapshot,gateway_mode_snapshot) values(1,1,'M4_SYNTHETIC_PAY',10,'SUCCESS',now(),'M4_SYNTHETIC','LAKALA','CNY','REAL')";
+                expectedSqlError(c,t,valid.replace("'CNY','REAL'", "'CNY','MOCK'"),3819);
+                runtimeUpdate(c,t,valid);checks.add(t.lane()+":REAL_ROUTE_ACCEPTED");
                 runtimeUpdate(c,t,refund(t,"M4_R1",1,"a".repeat(32)));
                 expectedSqlError(c,t,refund(t,"M4_R_DUP",1,3,"b".repeat(32)),1062);checks.add(t.lane()+":ORDER_SLOT_INDEPENDENT");
                 expectedSqlError(c,t,refund(t,"M4_TXN_DUP",3,1,"0".repeat(32)),1062);checks.add(t.lane()+":TRANSACTION_SLOT_INDEPENDENT");

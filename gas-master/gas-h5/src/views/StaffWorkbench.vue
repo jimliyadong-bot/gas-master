@@ -1,25 +1,20 @@
 <template>
-  <div class="app-page">
-    <van-nav-bar title="员工工作台" left-arrow @click-left="$router.push('/index')" />
+  <div class="app-page staff-workbench">
+    <van-nav-bar :title="pageTitle" left-arrow @click-left="$router.push('/index')" />
 
     <section class="staff-hero" :class="{ 'staff-hero--active': work?.myShift, 'staff-hero--other': work && !work.myShift && work.activeShift }">
-      <div class="staff-hero__glow" aria-hidden="true"></div>
       <div class="staff-hero__top">
-        <div class="staff-hero__eyebrow">
-          <AppIcon name="staff" :size="14" />
-          <span>STAFF WORKSPACE</span>
-        </div>
-        <van-button size="small" class="hero-refresh-btn" :loading="loading" :disabled="operating" @click="load">刷新工作台</van-button>
+        <h1>{{ work?.stationName || pageTitle }}</h1>
+        <van-button size="small" icon="replay" aria-label="刷新工作台" class="hero-refresh-btn" :loading="loading" :disabled="operating" @click="load">刷新</van-button>
       </div>
-      <h1>{{ work?.stationName || '员工工作台' }}</h1>
-      <p class="staff-hero__desc">本站待办跨班保留；新班次需重新扫码核验，不继承旧班凭据。</p>
       <div v-if="work" class="staff-status-row">
         <span class="shift-pill" :class="{ 'shift-pill--mine': work.myShift, 'shift-pill--other': !work.myShift && work.activeShift }">
           <i class="shift-dot" aria-hidden="true"></i>
           {{ work.myShift ? '本人当班' : work.activeShift ? '他人当班' : '无人当班' }}
         </span>
-        <span class="staff-account-chip">{{ work.staffName }}</span>
+        <span class="staff-account-chip">当前账号 {{ work.staffName }}</span>
       </div>
+      <p v-if="work?.activeShift" class="shift-started"><span v-if="!work.myShift">当班人 {{ work.activeShift.staffName }} · </span>开始于 {{ work.activeShift.startedAt }}</p>
     </section>
 
     <van-notice-bar v-if="error || operationError" wrapable :scrollable="false" :text="error || operationError" />
@@ -34,15 +29,11 @@
           <van-button block round type="primary" class="staff-primary-btn" :disabled="busy" @click="$router.push('/staff/redeem')">扫码核销</van-button>
           <van-button block round plain type="primary" class="staff-outline-btn" :disabled="busy" @click="$router.push('/staff/proxy')">扫会员码代下单</van-button>
         </div>
-        <van-button block round plain type="warning" :disabled="busy" @click="onEnd">结束当班并生成汇总</van-button>
+        <div class="shift-end-row"><span>交班后自动保存本班汇总</span><van-button size="small" plain type="warning" aria-label="结束当班并生成汇总" :disabled="busy" @click="onEnd">结束当班</van-button></div>
       </div>
 
-      <van-cell-group inset title="班次概览">
-        <van-cell title="所属站点" :value="work.stationName" />
-        <van-cell title="当前账号" :value="work.staffName" />
+      <van-cell-group v-if="work.role === 'STATION_ADMIN'" inset>
         <van-cell v-if="work.role === 'STATION_ADMIN'" title="本站采购与库存（无需当班）" is-link @click="$router.push('/manager')" />
-        <van-cell title="当班状态" :value="work.myShift ? '本人当班' : work.activeShift ? '他人当班' : '无人当班'" />
-        <van-cell v-if="work.activeShift" title="当班人 / 开班时间" :label="work.activeShift.startedAt" :value="work.activeShift.staffName" />
       </van-cell-group>
 
       <van-notice-bar v-if="!work.myShift" wrapable :scrollable="false" text="非本人当班，仅可查看本人历史班次；不能查看待办、核验或核销。" />
@@ -60,16 +51,17 @@
           </div>
           <label class="filter-label">
             <span>订单状态</span>
-            <select v-model="status" :disabled="busy" @change="pendingPage = 1; load()">
+            <select v-model="status" aria-label="订单状态" :disabled="busy" @change="pendingPage = 1; load()">
               <option value="PAID">已付款待核销</option>
               <option value="WAIT_CONFIRM">待司机确认</option>
               <option value="WAIT_PAY">待付款</option>
               <option value="REFUNDING">退款处理中</option>
+              <option v-if="work?.rehearsal" value="DRILL_READY">演练待核销</option>
               <option value="ALL">全部未完成</option>
             </select>
           </label>
         </div>
-        <p class="hint">列表不是核销凭据。预计量仅供参考，实际量由当班员工确认；待确认、待付款及退款中订单不可核销。</p>
+        <details class="help-disclosure"><summary>核销说明<AppIcon name="chevron" :size="12" /></summary><p class="hint">本站待办跨班保留，新班次需重新扫码核验。列表不是核销凭据，预计量仅供参考；待确认、待付款及退款中订单不可核销。</p></details>
         <div class="row-list">
           <article v-for="row in pending.rows" :key="row.orderNo" class="pending-row">
             <div class="row-top">
@@ -85,20 +77,21 @@
           </article>
         </div>
         <van-empty v-if="!pending.rows.length" description="暂无该状态的本站待办" image-size="64" />
-        <div class="pager">
+        <div v-if="pending.total > 20 || pendingPage > 1" class="pager">
           <van-button size="small" :disabled="busy || pendingPage <= 1" @click="pendingPage--; load()">待办上一页</van-button>
           <span>第 {{ pendingPage }} 页</span>
           <van-button size="small" :disabled="busy || pendingPage * 20 >= pending.total" @click="pendingPage++; load()">待办下一页</van-button>
         </div>
       </section>
 
-      <section class="workspace-card" data-testid="shift-history">
-        <div class="card-header">
+      <details class="workspace-card history-card" data-testid="shift-history" :open="!work.myShift">
+        <summary class="card-header">
           <div>
             <h2>本人历史班次</h2>
             <small>本站 · 共 {{ history.total }} 班</small>
           </div>
-        </div>
+          <AppIcon class="disclosure-chevron" name="chevron" :size="16" />
+        </summary>
         <div class="row-list">
           <button v-for="row in history.rows" :key="row.shiftId" type="button" class="history-row" :disabled="busy" @click="showSummary(row.shiftId)">
             <div class="row-top">
@@ -110,12 +103,12 @@
           </button>
         </div>
         <van-empty v-if="!history.rows.length" description="暂无本人已结束班次" image-size="64" />
-        <div class="pager">
+        <div v-if="history.total > 20 || historyPage > 1" class="pager">
           <van-button size="small" :disabled="busy || historyPage <= 1" @click="historyPage--; load()">历史上一页</van-button>
           <span>第 {{ historyPage }} 页</span>
           <van-button size="small" :disabled="busy || historyPage * 20 >= history.total" @click="historyPage++; load()">历史下一页</van-button>
         </div>
-      </section>
+      </details>
 
       <section v-if="summary" class="workspace-card summary-card" data-testid="shift-summary">
         <div class="card-header">
@@ -145,20 +138,18 @@
           </div>
         </div>
 
+        <details class="summary-details" :key="String(summary.shiftId)">
+        <summary>查看班次明细<AppIcon class="disclosure-chevron" name="chevron" :size="14" /></summary>
         <dl class="summary-dl">
           <div><dt>班次 / 操作人</dt><dd>{{ summary.shiftId }} / {{ summary.staffName }}</dd></div>
           <div><dt>开始 / 结束</dt><dd>{{ summary.startedAt }} / {{ summary.endedAt || '当班中' }}</dd></div>
-          <div><dt>代下单数（含未完成）</dt><dd>{{ summary.proxyCount }}</dd></div>
-          <div><dt>已完成核销数</dt><dd>{{ summary.redeemCount }}</dd></div>
-          <div><dt>CNG 确认量</dt><dd>{{ summary.cngVolume }} m³</dd></div>
-          <div><dt>LNG 确认量</dt><dd>{{ summary.lngVolume }} kg</dd></div>
-          <div><dt>本班核销订单原实付</dt><dd>¥{{ summary.completedPayAmount }}</dd></div>
           <template v-if="!summary.active">
             <div><dt>交班操作人</dt><dd>{{ summary.endedBy }}</dd></div>
             <div><dt>强制交班原因</dt><dd>{{ summary.endReason || '—（正常交班）' }}</dd></div>
           </template>
         </dl>
         <p class="hint">金额按本班完成核销的订单原实付统计，不是支付日收款、渠道到账或全站营业额。CNG、LNG分别汇总；已交班使用交班时保存的摘要。</p>
+        </details>
       </section>
     </template>
   </div>
@@ -171,12 +162,15 @@ import { showToast } from 'vant'
 import { staffWorkbench, startShift, endShift, forceEndShift, staffPending, staffShiftHistory, staffShiftSummary } from '../api/h5'
 import { confirmDialog } from '../api/request'
 import { createStaffWorkspaceGuard, staffWorkspaceMessage } from '../utils/staff-workspace-guard'
+import { useAuthStore } from '../stores/auth'
 
+const auth = useAuthStore()
+const pageTitle = computed(() => auth.isStationAdmin ? '班次管理' : '员工工作台')
 const work = ref(null), pending = ref({ rows: [], total: 0 }), history = ref({ rows: [], total: 0 }), summary = ref(null)
 const loading = ref(false), operating = ref(false), error = ref(''), operationError = ref(''), forceReason = ref('')
-const status = ref('PAID'), pendingPage = ref(1), historyPage = ref(1)
+const status = ref(''), pendingPage = ref(1), historyPage = ref(1)
 const busy = computed(() => loading.value || operating.value)
-const labels = { PAID: '已付款待核销', WAIT_CONFIRM: '待司机确认', WAIT_PAY: '待付款', REFUNDING: '退款处理中，禁止核销' }
+const labels = { DRILL_READY: '演练待核销', DRILL_DONE: '演练已完成', PAID: '已付款待核销', WAIT_CONFIRM: '待司机确认', WAIT_PAY: '待付款', REFUNDING: '退款处理中，禁止核销' }
 const unit = gas => gas === 'CNG' ? 'm³' : 'kg'
 let guard
 function clear() { work.value = null; summary.value = null; pending.value = { rows: [], total: 0 }; history.value = { rows: [], total: 0 } }
@@ -188,6 +182,7 @@ async function load(selectedShiftId = null) {
     ticket = guard.next(); loading.value = true; error.value = ''; clear()
     const [w, h] = await Promise.all([staffWorkbench(guard), staffShiftHistory(historyPage.value, guard)])
     if (!guard.current(ticket)) return
+    if (!status.value) status.value = w.data.rehearsal ? 'DRILL_READY' : 'PAID'
     const id = typeof selectedShiftId === 'string' ? selectedShiftId : w.data.myShift ? String(w.data.activeShift.shiftId) : null
     const [p, s] = await Promise.all([
       w.data.myShift ? staffPending(status.value, pendingPage.value, guard) : Promise.resolve({ data: { rows: [], total: 0 } }),
@@ -253,117 +248,36 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.staff-hero {
-  position: relative;
-  overflow: hidden;
-  margin: 12px 16px 14px;
-  padding: 18px 18px 16px;
-  border-radius: 22px;
-  color: #ffffff;
-  background: linear-gradient(135deg, #1b3147 0%, #2b4c6b 100%);
-  box-shadow: 0 12px 28px rgba(27, 49, 71, 0.24);
-}
-.staff-hero--active {
-  background: linear-gradient(135deg, #06392f 0%, #0d7a62 100%);
-  box-shadow: 0 12px 28px rgba(9, 92, 74, 0.28);
-}
-.staff-hero--other {
-  background: linear-gradient(135deg, #6e3d0a 0%, #b86a14 100%);
-  box-shadow: 0 12px 28px rgba(140, 77, 10, 0.24);
-}
-.staff-hero__glow {
-  position: absolute;
-  top: -36px;
-  right: -24px;
-  width: 140px;
-  height: 140px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, transparent 72%);
-  pointer-events: none;
-}
-.staff-hero__top {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.staff-hero__eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: rgba(255, 255, 255, 0.8);
-}
-.hero-refresh-btn {
-  height: 30px;
-  min-height: 30px;
-  padding: 0 11px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.26);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 600;
-  box-shadow: none;
-}
-.staff-hero h1 {
-  position: relative;
-  margin: 10px 0 4px;
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  overflow-wrap: anywhere;
-}
-.staff-hero__desc {
-  position: relative;
-  font-size: 11.5px;
-  line-height: 1.6;
-  color: rgba(255, 255, 255, 0.8);
-}
-.staff-status-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.16);
-}
-.shift-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 11px;
-  font-weight: 700;
-}
-.shift-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #cbd5e1;
-}
-.shift-pill--mine .shift-dot {
-  background: #5ef2be;
-  box-shadow: 0 0 0 3px rgba(94, 242, 190, 0.28);
-}
-.shift-pill--other .shift-dot {
-  background: #fcd34d;
-  box-shadow: 0 0 0 3px rgba(252, 211, 77, 0.28);
-}
-.staff-account-chip {
-  font-size: 11px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.9);
-}
+.staff-hero { margin: 12px 16px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); color: var(--ink); }
+.staff-hero--active { border-color: var(--staff-border); }
+.staff-hero__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.staff-hero h1 { min-width: 0; margin: 0; font-size: 17px; line-height: 1.5; font-weight: 700; overflow-wrap: anywhere; }
+.hero-refresh-btn { flex-shrink: 0; height: 30px; min-height: 30px; padding: 0 9px; border-radius: 8px; background: var(--staff-soft); border: 0; color: var(--staff-deep); font-size: 11px; box-shadow: none; }
+.staff-status-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.shift-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: #edf2f8; color: var(--muted); font-size: 11px; font-weight: 600; }
+.shift-dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.shift-pill--mine { background: var(--staff-soft); color: var(--staff-deep); }
+.shift-pill--other { background: var(--amber-bg); color: #a95f08; }
+.staff-account-chip, .shift-started { font-size: 11px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+.shift-started { margin: 8px 0 0; }
+.shift-end-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.shift-end-row > span { color: var(--muted); font-size: 11px; }
+.shift-end-row .van-button { min-height: 32px; height: 32px; font-size: 12px; border-radius: 8px; box-shadow: none; }
+.shift-action-grid .van-button, .staff-workbench > .actions .van-button { height: 42px; min-height: 42px; border-radius: 10px; font-size: 13px; }
+.help-disclosure { margin: -4px 0 10px; }
+.help-disclosure > summary { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; font-size: 11px; color: var(--muted); }
+.help-disclosure .hint { margin: 6px 0 0; }
+summary { cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+.disclosure-chevron { color: var(--muted); flex-shrink: 0; }
+details[open] > summary .disclosure-chevron, .help-disclosure[open] > summary svg { transform: rotate(90deg); }
+.history-card > summary { align-items: center; margin-bottom: 0; }
+.history-card[open] > summary { margin-bottom: 12px; }
+.summary-details { border-top: 1px solid var(--line); padding-top: 10px; }
+.summary-details > summary { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.workspace-card :deep(.van-empty) { margin: 6px 0; padding: 14px 8px; border: 0; background: transparent; }
+.workspace-card :deep(.van-empty__image) { width: 48px; height: 48px; }
+.workspace-card :deep(.van-empty__description) { font-size: 12px; margin-top: 8px; }
 
 .shift-action-panel {
   padding: 0 16px 6px;
@@ -377,8 +291,9 @@ onUnmounted(() => {
   gap: 10px;
 }
 .staff-primary-btn {
-  background: linear-gradient(135deg, #129c7c 0%, #0a6d57 100%) !important;
-  box-shadow: var(--shadow-staff) !important;
+  background: var(--staff) !important;
+  border-color: var(--staff) !important;
+  box-shadow: none !important;
 }
 .staff-outline-btn {
   background: var(--staff-soft) !important;
@@ -387,12 +302,12 @@ onUnmounted(() => {
 }
 
 .workspace-card {
-  margin: 14px 16px;
-  padding: 16px;
+  margin: 12px 16px;
+  padding: 14px;
   background: var(--surface);
   border: 1px solid rgba(15, 31, 56, 0.06);
-  border-radius: 18px;
-  box-shadow: var(--shadow-sm);
+  border-radius: 14px;
+  box-shadow: none;
 }
 .card-header {
   display: flex;
@@ -430,7 +345,7 @@ select {
   display: block;
   width: 100%;
   text-align: left;
-  padding: 13px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
   border-radius: 13px;
   background: #fafcff;
@@ -447,7 +362,7 @@ select {
   gap: 8px;
   flex-wrap: wrap;
 }
-.row-top strong { font-size: 13px; font-weight: 700; color: var(--ink); }
+.row-top strong { font-size: 12px; font-weight: 600; color: var(--ink); }
 .row-badge {
   padding: 2px 8px;
   border-radius: 999px;
@@ -466,7 +381,7 @@ select {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  margin-top: 9px;
+  margin-top: 7px;
 }
 .spec-chip {
   padding: 2px 7px;
@@ -510,8 +425,8 @@ select {
   margin-bottom: 14px;
 }
 .kpi-tile {
-  padding: 12px;
-  border-radius: 13px;
+  padding: 10px;
+  border-radius: 10px;
   background: #f6f9fd;
   border: 1px solid #e6edf7;
 }
@@ -564,6 +479,9 @@ select {
 .summary-dl dd { margin: 0; color: var(--ink); font-weight: 600; text-align: right; overflow-wrap: anywhere; }
 
 @media (max-width: 340px) {
-  .shift-action-grid { grid-template-columns: 1fr; }
+  .filter-label > span { display: none; }
+  select { max-width: 138px; padding-inline: 6px; }
+  .shift-action-grid { gap: 8px; }
+  .shift-action-grid .van-button { padding-inline: 8px; font-size: 12px; }
 }
 </style>

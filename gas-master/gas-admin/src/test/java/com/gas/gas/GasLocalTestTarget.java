@@ -43,7 +43,6 @@ final class GasLocalTestTarget
         if(isPrivate()) {
             r.add("spring.datasource.druid.master.username",()->TARGET.path("username").asText());
             r.add("spring.datasource.druid.master.password",()->TARGET.path("password").asText());
-            r.add("gas.h5.mock-mode",()->true);
             r.add("gas.h5.jwt-secret",()->PRIVATE_JWT); // Never reuse an application's signing key in an isolated test.
             r.add("ruoyi.addressEnabled",()->false);
         }

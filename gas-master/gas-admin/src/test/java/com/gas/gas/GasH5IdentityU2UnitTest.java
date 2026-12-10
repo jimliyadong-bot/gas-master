@@ -60,9 +60,12 @@ class GasH5IdentityU2UnitTest {
     }
     @Test void newTokenMustExpireAndHaveValidVersion(){
         var tokens=tokenService();var key=Algorithm.HMAC256("u2-test-secret-only-never-production-123456789");
-        String noExpiry=JWT.create().withIssuer("gas-h5-identity-v1").withSubject("7").withClaim("identity_schema",1).withClaim("av",1L).sign(key);
+        String previous=JWT.create().withIssuer("gas-h5-identity-v1").withSubject("7").withClaim("identity_schema",1)
+                .withClaim("av",1L).withIssuedAt(new Date()).withExpiresAt(new Date(System.currentTimeMillis()+60000)).sign(key);
+        assertThrows(JWTVerificationException.class,()->tokens.verifyIdentityClaims(previous));
+        String noExpiry=JWT.create().withIssuer("gas-h5-identity-v2").withSubject("7").withClaim("identity_schema",1).withClaim("av",1L).sign(key);
         assertThrows(JWTVerificationException.class,()->tokens.verifyIdentityClaims(noExpiry));
-        String expired=JWT.create().withIssuer("gas-h5-identity-v1").withSubject("7").withClaim("identity_schema",1).withClaim("av",1L).withIssuedAt(new Date(0)).withExpiresAt(new Date(1000)).sign(key);
+        String expired=JWT.create().withIssuer("gas-h5-identity-v2").withSubject("7").withClaim("identity_schema",1).withClaim("av",1L).withIssuedAt(new Date(0)).withExpiresAt(new Date(1000)).sign(key);
         assertThrows(JWTVerificationException.class,()->tokens.verifyIdentityClaims(expired));
         assertThrows(JWTVerificationException.class,()->tokens.issueIdentity(new Principal(1,0,null,null,"MEMBER",false,"")));
     }

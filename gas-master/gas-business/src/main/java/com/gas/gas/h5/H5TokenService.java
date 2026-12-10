@@ -12,7 +12,6 @@ import com.auth0.jwt.exceptions.JWTVerificationException;
 import com.auth0.jwt.interfaces.DecodedJWT;
 import com.gas.common.exception.ServiceException;
 import com.gas.common.utils.StringUtils;
-import com.gas.common.utils.uuid.IdUtils;
 import com.gas.gas.service.IGasConfigService;
 
 /**
@@ -35,18 +34,18 @@ public class H5TokenService
     @Value("${gas.h5.jwt-secret:}")
     private String envSecret;
 
-    @Value("${gas.h5.mock-mode:false}")
-    private boolean mockMode;
 
     private volatile Algorithm algorithm;
     private volatile long expireMillis = -1;
 
-    /** Independent V1 token namespace. U3 wires this only after all business actors are compatible. */
+    // Changing the issuer invalidates all sessions minted before the channel cutover.
+    private static final String IDENTITY_ISSUER = "gas-h5-identity-v2";
+
     public String issueIdentity(com.gas.gas.identity.H5Identity.Principal principal)
     {
         if (principal == null || principal.memberId() <= 0 || principal.version() <= 0)
             throw new JWTVerificationException("H5 identity missing");
-        return JWT.create().withIssuer("gas-h5-identity-v1")
+        return JWT.create().withIssuer(IDENTITY_ISSUER)
                 .withSubject(Long.toString(principal.memberId())).withClaim("av", principal.version())
                 .withClaim("identity_schema", 1).withIssuedAt(new Date())
                 .withExpiresAt(new Date(System.currentTimeMillis() + expireMillis())).sign(algorithm());
@@ -57,7 +56,7 @@ public class H5TokenService
     /** Contains no role, station, openid or backend uid; live authorization is mandatory afterwards. */
     public IdentityClaims verifyIdentityClaims(String token)
     {
-        DecodedJWT jwt = JWT.require(algorithm()).withIssuer("gas-h5-identity-v1")
+        DecodedJWT jwt = JWT.require(algorithm()).withIssuer(IDENTITY_ISSUER)
                 .withClaim("identity_schema", 1).build().verify(token);
         Long version = jwt.getClaim("av").asLong();
         String subject = jwt.getSubject();
@@ -126,11 +125,6 @@ public class H5TokenService
                     {
                         // 即使存量库尚未执行升级脚本，也拒绝使用历史公开密钥
                         secret = "";
-                    }
-                    if (StringUtils.isEmpty(secret) && mockMode)
-                    {
-                        // 仅限本地 mock：随机密钥重启即失效，不使用任何公开默认值
-                        secret = IdUtils.fastSimpleUUID() + IdUtils.fastSimpleUUID();
                     }
                     if (StringUtils.isEmpty(secret) || secret.getBytes(StandardCharsets.UTF_8).length < 32)
                     {

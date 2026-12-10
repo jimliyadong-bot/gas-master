@@ -1,6 +1,7 @@
 package com.gas.web.controller.tool;
 
 import org.apache.shiro.authz.annotation.RequiresPermissions;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -12,6 +13,7 @@ import com.gas.common.core.controller.BaseController;
  * @author ruoyi
  */
 @Controller
+@ConditionalOnProperty(name = "springdoc.swagger-ui.enabled", havingValue = "true", matchIfMissing = true)
 @RequestMapping("/tool/swagger")
 public class SwaggerController extends BaseController
 {

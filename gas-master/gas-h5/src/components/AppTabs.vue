@@ -1,8 +1,8 @@
 <template>
   <nav v-if="visible" class="app-tabs" :class="roleClass" aria-label="主导航">
-    <RouterLink v-for="item in items" :key="item.to" :to="item.to" class="app-tab" :class="{ 'is-active': route.path === item.to }" :aria-current="route.path === item.to ? 'page' : undefined">
-      <AppIcon :name="item.icon" :size="21" />
-      <span>{{ item.label }}</span>
+    <RouterLink v-for="item in items" :key="item.to" :to="item.to" class="app-tab" :class="{ 'is-active': activeTab === item.to }" :aria-current="activeTab === item.to ? 'page' : undefined">
+      <span class="app-tab__icon" aria-hidden="true"><AppIcon :name="item.icon" :size="22" /></span>
+      <span class="app-tab__label">{{ item.label }}</span>
     </RouterLink>
   </nav>
 </template>
@@ -14,7 +14,15 @@ import { useAuthStore } from '../stores/auth'
 import AppIcon from './AppIcon.vue'
 const route = useRoute()
 const auth = useAuthStore()
-const visible = computed(() => auth.loggedIn && ['/index', '/mine', '/orders', '/coupons', '/manager', '/staff'].includes(route.path))
+// Cover registered pages, including parameterized detail routes and future pages.
+const visible = computed(() => auth.loggedIn && route.matched.length > 0)
+const activeTab = computed(() => {
+  if (['mine', 'bind', 'staffBind', 'memberToken', 'coupons'].includes(route.name)) return '/mine'
+  if (auth.isMember && ['orders', 'orderDetail'].includes(route.name)) return '/orders'
+  if (auth.isStaff && ['staffWorkbench', 'staffRedeem', 'staffProxy'].includes(route.name)) return '/staff'
+  if (auth.isStationAdmin && route.path.startsWith('/manager')) return '/manager'
+  return '/index'
+})
 const roleClass = computed(() => auth.isStationAdmin ? 'app-tabs--manager' : auth.isStaff ? 'app-tabs--staff' : '')
 const items = computed(() => [
   { to: '/index', label: '首页', icon: 'home' },
@@ -26,14 +34,12 @@ const items = computed(() => [
 </script>
 
 <style scoped>
-.app-tabs--staff .app-tab.is-active {
-  color: var(--staff-deep);
-  background: var(--staff-soft);
-  box-shadow: inset 0 0 0 1px rgba(13, 130, 104, 0.16);
+.app-tabs--staff {
+  --tab-active-color: var(--staff-deep);
+  --tab-active-bg: var(--staff-soft);
 }
-.app-tabs--manager .app-tab.is-active {
-  color: var(--manager-deep);
-  background: var(--manager-soft);
-  box-shadow: inset 0 0 0 1px rgba(36, 59, 112, 0.16);
+.app-tabs--manager {
+  --tab-active-color: var(--manager-deep);
+  --tab-active-bg: var(--manager-soft);
 }
 </style>

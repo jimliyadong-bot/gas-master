@@ -27,12 +27,12 @@ public final class PaymentRouteSnapshot {
         requireMerchant(txn,merchant);requireMode(mode);
         if(!valid(txn.getMerchantNoSnapshot(),64) || !valid(txn.getMerchantChannelSnapshot(),32)
                 || !"CNY".equals(txn.getCurrencySnapshot())
-                || !("MOCK".equals(txn.getGatewayModeSnapshot()) || "REAL".equals(txn.getGatewayModeSnapshot())))
+                || !"REAL".equals(txn.getGatewayModeSnapshot()))
             throw new ServiceException("支付流水缺少可信原始路由快照，禁止猜测原商户重发或退款");
         if(!Objects.equals(txn.getMerchantNoSnapshot(),merchant.getMerchantNo())
                 || !Objects.equals(txn.getMerchantChannelSnapshot(),merchant.getChannel())
                 || !Objects.equals(txn.getGatewayModeSnapshot(),mode))
-            throw new ServiceException("原支付商户、渠道或模拟模式已变更，禁止转至当前路由");
+            throw new ServiceException("原支付商户、渠道已变更，禁止转至当前路由");
     }
 
     /** Caller must first lock/authorize the order and establish exactly one successful original payment. */
@@ -53,7 +53,7 @@ public final class PaymentRouteSnapshot {
             throw new ServiceException("原支付商户身份不完整或不一致");
     }
     private static void requireMode(String mode) {
-        if(!"MOCK".equals(mode) && !"REAL".equals(mode))throw new ServiceException("支付路由模式不合法");
+        if(!"REAL".equals(mode))throw new ServiceException("支付路由模式不合法");
     }
     private static boolean valid(String value,int limit) {
         return value!=null && !value.isBlank() && value.length()<=limit && !value.chars().anyMatch(Character::isISOControl);

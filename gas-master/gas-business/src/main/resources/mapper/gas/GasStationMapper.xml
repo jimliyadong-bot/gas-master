@@ -63,6 +63,20 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where s.qr_token = #{qrToken} and s.del_flag = '0' and s.status = '0' limit 1
 	</select>
 
+    <select id="selectStationByIdForUpdate" resultMap="GasStationResult" useCache="false" flushCache="true">
+        select * from gas_station where station_id = #{stationId} and del_flag = '0' for update
+    </select>
+
+    <!-- 身份操作先锁会员/绑定再锁站点；这里使用 RC 非锁定读，禁止反向锁定绑定行。 -->
+    <select id="countActiveH5Bindings" resultType="int" useCache="false" flushCache="true">
+        select count(*) from gas_h5_identity_binding
+        where station_id = #{stationId} and binding_status = 'ACTIVE'
+    </select>
+
+    <select id="countActiveShifts" resultType="int" useCache="false" flushCache="true">
+        select count(*) from gas_shift where station_id = #{stationId} and active_flag = 1
+    </select>
+
 	<select id="selectStationByDeptId" parameterType="Long" resultMap="GasStationResult">
 		<include refid="selectStationVo"/>
 		where s.dept_id = #{deptId} and s.del_flag = '0' limit 1

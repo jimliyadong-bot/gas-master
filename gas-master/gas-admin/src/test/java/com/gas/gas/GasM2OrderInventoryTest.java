@@ -50,7 +50,7 @@ import static org.mockito.ArgumentMatchers.any;
 @EnabledIfEnvironmentVariable(named = "GAS_ALLOW_DB_TESTS", matches = "true")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1", "spring.quartz.auto-startup=false", "spring.quartz.job-store-type=memory",
-        "gas.h5.mock-mode=true", "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false" })
+        "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false" })
 class GasM2OrderInventoryTest
 {
     @org.springframework.test.context.DynamicPropertySource

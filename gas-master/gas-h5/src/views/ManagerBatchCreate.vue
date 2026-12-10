@@ -1,12 +1,12 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="新建采购批次" left-arrow @click-left="$router.push('/manager')" />
-    <PageIntro icon="order" tone="navy" eyebrow="NEW PURCHASE" title="记录一笔本站采购" description="先建立采购批次，再按实际到货分次补货。" compact />
-    <div class="steps-strip steps-strip--manager"><b>01 录入采购</b><i></i><span>02 本人确认</span><i></i><span>03 登记到货</span></div>
     <van-notice-bar wrapable :scrollable="false" text="建立批次不增加库存；请在批次下登记实际补货。累计到货不得超过采购数量。" />
     <van-empty v-if="error" image="error" :description="error"><van-button plain :disabled="submitting" @click="initialize">重新加载</van-button></van-empty>
+    <div v-else-if="!ready" class="manager-loading" role="status"><van-loading size="20">正在加载采购表单</van-loading></div>
     <template v-else-if="ready">
       <van-cell-group inset><van-cell title="所属站点" :value="stationName" /></van-cell-group>
+      <van-notice-bar v-if="submissionMessage" role="alert" wrapable :text="submissionMessage" />
       <van-notice-bar v-if="pending" wrapable text="上一笔提交结果尚未确认。内容已锁定，请重试原提交；不会重复建立批次。" />
       <van-form @submit="submit" :disabled="submitting || pending || !!completedId">
         <van-cell-group inset title="采购信息">
@@ -38,6 +38,7 @@ import { workIdentityKey, assertNoPriorWorkDraft } from '../utils/work-identity'
 import { createStationDraft, localDateTime, positiveDecimal, purchaseAmount } from '../utils/station-draft'
 const emptyFields = () => ({ gasType: 'CNG', purchaseDate: localDateTime().slice(0, 10), qty: '', unitPrice: '', remark: '' })
 const fields = ref(emptyFields())
+const submissionMessage = ref('')
 const ready = ref(false), error = ref(''), submitting = ref(false), pending = ref(false), completedId = ref(null), stationName = ref('')
 const unit = computed(() => fields.value.gasType === 'CNG' ? 'm³' : 'kg')
 const amount = computed(() => purchaseAmount(fields.value.qty, fields.value.unitPrice))
@@ -45,7 +46,7 @@ let draft, identity, alive = true
 const storageChanged = event => identity?.storageChanged(event)
 async function initialize() {
   if (submitting.value) return
-  error.value = ''; ready.value = false; pending.value = false; completedId.value = null
+  submissionMessage.value = ''; error.value = ''; ready.value = false; pending.value = false; completedId.value = null
   fields.value = emptyFields()
   let session
   try {
@@ -73,6 +74,7 @@ async function submit() {
   const values = { ...fields.value }
   const total = purchaseAmount(values.qty, values.unitPrice)
   if (!total) { showToast('采购金额须为0.01至9999999999.99元'); return }
+  submissionMessage.value = ''
   submitting.value = true
   try {
     session.assertCurrent()
@@ -86,13 +88,19 @@ async function submit() {
     try { result = await createStationBatch({ ...saved.fields, requestId: saved.requestId }, session) }
     catch (e) {
       if (!alive || identity !== session) return
-      try { pending.value = activeDraft.failed(saved, e).pending }
+      try {
+        pending.value = activeDraft.failed(saved, e).pending
+        submissionMessage.value = e.code === 'INVALID_H5_RESPONSE' ? e.message : ''
+      }
       catch { error.value = '无法保存提交状态，请刷新核查；原提交凭据已保留' }
       return
     }
     if (!alive || identity !== session) return
     session.assertCurrent()
-    if (result?.code !== 0 || !result?.data?.batchId) throw new Error('未取得有效批次结果，请刷新后重试原提交')
+    if (result?.code !== 0 || !result?.data?.batchId) {
+      submissionMessage.value = '未取得有效批次结果，请刷新后重试原提交'
+      return
+    }
     // 已有服务端成功结果，不能把后续本地清理失败显示成建单失败。
     try { activeDraft.complete() } catch { showToast('批次已建立，本地提交凭据清理失败；再次进入时请核查原提交') }
     if (alive) { completedId.value = result.data.batchId; pending.value = false; showToast('采购批次已建立') }
@@ -104,6 +112,9 @@ onUnmounted(() => { alive = false; window.removeEventListener('storage', storage
 </script>
 
 <style scoped>
+.manager-loading { padding: 32px 16px; text-align: center; }
+:deep(.van-field__label) { width: 76px; }
+:deep(.van-button) { min-height: 40px; }
 .total-amount-cell { background: #f8faff; }
 :deep(.van-cell__value.amount) { font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 .manager-submit-btn {

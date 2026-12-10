@@ -16,28 +16,35 @@
     <select id="sales" resultType="map">
         select
         (select coalesce(sum(t.amount),0) from gas_pay_txn t join gas_order o on o.order_id=t.order_id
-         where t.status='SUCCESS' and t.paid_at &gt;=#{begin} and t.paid_at &lt;#{end} <include refid="orderScope"/>) received,
+         where t.status='SUCCESS' and t.gateway_mode_snapshot='REAL' and t.paid_at &gt;=#{begin} and t.paid_at &lt;#{end} <include refid="orderScope"/>) received,
         (select coalesce(sum(r.amount),0) from gas_refund r join gas_order o on o.order_id=r.order_id
-         where r.status='SUCCESS' and r.refunded_at &gt;=#{begin} and r.refunded_at &lt;#{end} <include refid="orderScope"/>) refunded,
+         where r.status='SUCCESS'
+             and exists (select 1 from gas_pay_txn origin where origin.txn_id=r.txn_id and origin.order_id=r.order_id
+                         and origin.status='SUCCESS' and origin.gateway_mode_snapshot='REAL')
+             and r.refunded_at &gt;=#{begin} and r.refunded_at &lt;#{end} <include refid="orderScope"/>) refunded,
         (select count(*) from gas_order o where o.completed_at &gt;=#{begin} and o.completed_at &lt;#{end}
+         and <include refid="com.gas.gas.mapper.GasOrderMapper.verifiedPaymentExists"/>
          <include refid="orderScope"/>) completed
     </select>
     <select id="trend" resultType="map">
         select day, sum(received) received, sum(refunded) refunded from (
             select date_format(t.paid_at,'%Y-%m-%d') day, sum(t.amount) received, 0 refunded
             from gas_pay_txn t join gas_order o on o.order_id=t.order_id
-            where t.status='SUCCESS' and t.paid_at &gt;=#{begin} and t.paid_at &lt;#{end} <include refid="orderScope"/>
+            where t.status='SUCCESS' and t.gateway_mode_snapshot='REAL' and t.paid_at &gt;=#{begin} and t.paid_at &lt;#{end} <include refid="orderScope"/>
             group by date_format(t.paid_at,'%Y-%m-%d')
             union all
             select date_format(r.refunded_at,'%Y-%m-%d') day, 0 received, sum(r.amount) refunded
             from gas_refund r join gas_order o on o.order_id=r.order_id
-            where r.status='SUCCESS' and r.refunded_at &gt;=#{begin} and r.refunded_at &lt;#{end} <include refid="orderScope"/>
+            where r.status='SUCCESS'
+             and exists (select 1 from gas_pay_txn origin where origin.txn_id=r.txn_id and origin.order_id=r.order_id
+                         and origin.status='SUCCESS' and origin.gateway_mode_snapshot='REAL')
+             and r.refunded_at &gt;=#{begin} and r.refunded_at &lt;#{end} <include refid="orderScope"/>
             group by date_format(r.refunded_at,'%Y-%m-%d')
         ) facts group by day order by day
     </select>
     <select id="orderTodos" resultType="map">
         select
-        (select count(*) from gas_order o where o.status='PAID' <include refid="orderScope"/>) redeem,
+        (select count(*) from gas_order o where o.status='PAID' and <include refid="com.gas.gas.mapper.GasOrderMapper.verifiedPaymentExists"/> <include refid="orderScope"/>) redeem,
         (select count(*) from gas_refund r join gas_order o on o.order_id=r.order_id
          where (r.status='PROCESSING' or r.review_required=1) <include refid="orderScope"/>) refunds
     </select>

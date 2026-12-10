@@ -39,17 +39,6 @@ class GasM6SmsServiceTest {
         var log=audit();assertEquals("{\"code\":\"******\"}",log.getParams());assertEquals("SMS_OWNED",log.getTemplateCode());assertEquals("owned_receipt",log.getProviderBizId());assertEquals("SUCCESS",log.getStatus());assertNull(log.getErrorMsg());
         service.verifyCode(PHONE,"654321");assertThrows(ServiceException.class,()->service.verifyCode(PHONE,"654321"));
     }
-    @Test void mockIsAuditedAsMockNotRealAcceptance() {
-        ReflectionTestUtils.setField(service,"mockMode",true);ReflectionTestUtils.setField(service,"smsSender",new LoggingSmsSender());service.sendCode(PHONE,IP);
-        assertEquals("MOCK",audit().getStatus());service.verifyCode(PHONE,"123456");verifyNoInteractions(random);
-    }
-    @Test void mismatchedMockResultCannotActivateInRealMode() {
-        when(sender.sendDetailed(anyString(),anyString(),anyString(),anyString())).thenReturn(new SmsSendResult(SmsSendResult.Outcome.MOCK,"H5_BIND_PHONE",null,"MOCK_ONLY_NOT_SENT"));
-        assertThrows(ServiceException.class,()->service.sendCode(PHONE,IP));assertEquals("MODE_MISMATCH",audit().getErrorMsg());assertThrows(ServiceException.class,()->service.verifyCode(PHONE,"654321"));
-    }
-    @Test void mismatchedRealResultCannotActivateFixedMockCode() {
-        ReflectionTestUtils.setField(service,"mockMode",true);assertThrows(ServiceException.class,()->service.sendCode(PHONE,IP));assertEquals("MODE_MISMATCH",audit().getErrorMsg());assertThrows(ServiceException.class,()->service.verifyCode(PHONE,"123456"));
-    }
     @Test void exceptionResultIsUnknownNotFinalFailureAndHasNoSecretDetail() {
         when(sender.sendDetailed(anyString(),anyString(),anyString(),anyString())).thenThrow(new RuntimeException("credential=SECRET code=654321"));
         var e=assertThrows(ServiceException.class,()->service.sendCode(PHONE,IP));assertTrue(e.getMessage().contains("未确认"));assertFalse(e.getMessage().contains("SECRET"));assertNull(e.getCause());
@@ -88,10 +77,5 @@ class GasM6SmsServiceTest {
         var service=new GasRemindServiceImpl();var reminders=mock(GasRemindMapper.class);var buyers=mock(GasBuyerMapper.class);
         ReflectionTestUtils.setField(service,"smsSender",sender);ReflectionTestUtils.setField(service,"remindMapper",reminders);ReflectionTestUtils.setField(service,"buyerMapper",buyers);
         ReflectionTestUtils.invokeMethod(service,"sendSingle",new GasRemind());verifyNoInteractions(reminders,buyers);verify(sender,never()).send(any(),any(),any(),any());
-    }
-    @Test void mockLoggerNeverPrintsCodePhoneOrRawTemplateText() {
-        var logger=(ch.qos.logback.classic.Logger)org.slf4j.LoggerFactory.getLogger(LoggingSmsSender.class);var appender=new ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>();appender.start();logger.addAppender(appender);
-        try { new LoggingSmsSender().sendDetailed(PHONE,"H5_BIND_PHONE","SECRET 654321","VERIFY_CODE");assertFalse(appender.list.isEmpty());for(var entry:appender.list){assertFalse(entry.getFormattedMessage().contains(PHONE));assertFalse(entry.getFormattedMessage().contains("SECRET"));assertFalse(entry.getFormattedMessage().contains("654321"));} }
-        finally { logger.detachAppender(appender);appender.stop(); }
     }
 }

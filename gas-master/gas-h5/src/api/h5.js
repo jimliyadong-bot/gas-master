@@ -6,18 +6,18 @@ export function fetchMe() {
 }
 
 /** 扫码进站：站点信息 + 在线枪列表（含当前价） */
-export function stationEntry(code) {
-  return request.get(`/api/h5/c/station/${code}`)
+export function stationEntry(code, stationIdentity) {
+  return request.get(`/api/h5/c/station/${encodeURIComponent(code)}`, { stationIdentity })
 }
 
 /** 试算：枪价 / 预计气量 / 应付金额 */
-export function previewOrder(gunId, orderAmount, couponId = null) {
-  return request.post('/api/h5/c/order/preview', { gunId, orderAmount, couponId })
+export function previewOrder(gunId, orderAmount, couponId = null, stationIdentity) {
+  return request.post('/api/h5/c/order/preview', { gunId, orderAmount, couponId }, { stationIdentity })
 }
 
 /** 创建订单（WAIT_PAY），每单可选一张本人优惠券 */
-export function createOrder(gunId, orderAmount, couponId = null, requestId = null) {
-  return request.post('/api/h5/c/order', { gunId, orderAmount, couponId, requestId })
+export function createOrder(gunId, orderAmount, couponId = null, requestId = null, stationIdentity) {
+  return request.post('/api/h5/c/order', { gunId, orderAmount, couponId, requestId }, { stationIdentity })
 }
 
 /** 我的订单列表 */
@@ -59,13 +59,13 @@ export function memberToken(refresh = false, stationIdentity) {
 }
 
 /** 发送绑定验证码 */
-export function sendCode(phone) {
-  return request.post('/api/h5/sms/send-code', { phone })
+export function sendCode(phone, stationIdentity) {
+  return request.post('/api/h5/sms/send-code', { phone }, { stationIdentity })
 }
 
 /** 绑定手机号（成功返回新 token） */
-export function bindPhone(phone, code) {
-  return request.post('/api/h5/sms/bind-phone', { phone, code })
+export function bindPhone(phone, code, stationIdentity) {
+  return request.post('/api/h5/sms/bind-phone', { phone, code }, { stationIdentity })
 }
 
 /** 阶段6：员工工作台与班次 */

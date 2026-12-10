@@ -28,9 +28,9 @@ class GasDashboardMapperTest {
     static final LocalDate BEGIN=LocalDate.of(2026,12,8),END=BEGIN.plusDays(1);
     static {
         COLUMNS.put("gas_station","station_id,station_name,del_flag");
-        COLUMNS.put("gas_order","order_id,station_id,status,completed_at");
-        COLUMNS.put("gas_pay_txn","order_id,amount,status,paid_at");
-        COLUMNS.put("gas_refund","order_id,amount,status,refunded_at,review_required");
+        COLUMNS.put("gas_order","order_id,station_id,status,completed_at,merchant_id,pay_amount");
+        COLUMNS.put("gas_pay_txn","order_id,amount,status,paid_at,txn_id,gateway_mode_snapshot,merchant_id,currency_snapshot,merchant_no_snapshot,merchant_channel_snapshot");
+        COLUMNS.put("gas_refund","order_id,amount,status,refunded_at,review_required,txn_id");
         COLUMNS.put("gas_purchase_batch","batch_id,station_id,qty");
         COLUMNS.put("gas_purchase_payment","batch_id,amount,paid_at");
         COLUMNS.put("gas_purchase_receipt","batch_id,qty");
@@ -54,11 +54,14 @@ class GasDashboardMapperTest {
         }
         var configuration=new org.apache.ibatis.session.Configuration();
         configuration.setEnvironment(new Environment("owned-dashboard-fixture",new SpringManagedTransactionFactory(),dataSource));
-        String xml;
-        try(var in=GasDashboardMapperTest.class.getResourceAsStream("/mapper/gas/GasDashboardMapper.xml")){xml=new String(in.readAllBytes(),StandardCharsets.UTF_8);}
-        for(String source:COLUMNS.keySet())xml=xml.replaceAll("\\b"+source+"\\b",table(source));
-        for(String source:COLUMNS.keySet())assertFalse(java.util.regex.Pattern.compile("\\b"+source+"\\b").matcher(xml).find());
-        new XMLMapperBuilder(new StringReader(xml),configuration,"owned-dashboard",configuration.getSqlFragments()).parse();
+        configuration.getTypeAliasRegistry().registerAlias(com.gas.gas.domain.GasOrder.class);
+        for (String resource : List.of("GasOrderMapper.xml","GasDashboardMapper.xml")) {
+            String xml;
+            try(var in=GasDashboardMapperTest.class.getResourceAsStream("/mapper/gas/"+resource)){xml=new String(in.readAllBytes(),StandardCharsets.UTF_8);}
+            for(String source:COLUMNS.keySet())xml=xml.replaceAll("\\b"+source+"\\b",table(source));
+            for(String source:COLUMNS.keySet())assertFalse(java.util.regex.Pattern.compile("\\b"+source+"\\b").matcher(xml).find());
+            new XMLMapperBuilder(new StringReader(xml),configuration,resource,configuration.getSqlFragments()).parse();
+        }
         mapper=new SqlSessionTemplate(new SqlSessionFactoryBuilder().build(configuration)).getMapper(GasDashboardMapper.class);
     }
     static void receipt(String state) throws Exception {
@@ -80,26 +83,33 @@ class GasDashboardMapperTest {
     }
     void money(String expected,Object actual){assertEquals(0,new BigDecimal(expected).compareTo(new BigDecimal(actual.toString())));}
     @Test void independentFactsDoNotMultiplyAndRefundDoesNotEraseCompletion() {
-        insert("gas_order",1,40,"REFUNDED","2026-12-08 12:00:00");insert("gas_order",2,99,"PAID",null);
-        insert("gas_pay_txn",1,100,"SUCCESS","2026-12-08 00:00:00");insert("gas_pay_txn",1,20,"SUCCESS","2026-12-08 11:00:00");
-        insert("gas_pay_txn",1,900,"PAYING","2026-12-08 11:00:00");insert("gas_pay_txn",2,500,"SUCCESS","2026-12-08 11:00:00");
-        insert("gas_refund",1,10,"SUCCESS","2026-12-08 14:00:00",0);insert("gas_refund",1,5,"SUCCESS","2026-12-08 15:00:00",0);
-        insert("gas_refund",1,800,"PROCESSING",null,0);
+        insert("gas_order",1,40,"REFUNDED","2026-12-08 12:00:00",7,100);insert("gas_order",2,99,"PAID",null,7,100);
+        insert("gas_pay_txn",1,100,"SUCCESS","2026-12-08 00:00:00",1,"REAL",7,"CNY","M-7","CARD");insert("gas_pay_txn",1,20,"SUCCESS","2026-12-08 11:00:00",2,"REAL",7,"CNY","M-7","CARD");
+        insert("gas_pay_txn",1,900,"PAYING","2026-12-08 11:00:00",3,"REAL",7,"CNY","M-7","CARD");insert("gas_pay_txn",2,500,"SUCCESS","2026-12-08 11:00:00",4,"REAL",7,"CNY","M-7","CARD");
+        insert("gas_refund",1,10,"SUCCESS","2026-12-08 14:00:00",0,1);insert("gas_refund",1,5,"SUCCESS","2026-12-08 15:00:00",0,1);
+        insert("gas_refund",1,800,"PROCESSING",null,0,1);
+        insert("gas_pay_txn",1,9999,"SUCCESS","2026-12-08 12:00:00",90,"TEST",7,"CNY","M-7","CARD");
+        insert("gas_refund",1,9999,"SUCCESS","2026-12-08 13:00:00",0,90);
+        insert("gas_order",3,40,"COMPLETED","2026-12-08 12:00:00",7,9999);
+        insert("gas_pay_txn",3,9999,"SUCCESS","2026-12-08 12:00:00",91,"TEST",7,"CNY","M-7","CARD");
         var result=mapper.sales(40L,BEGIN,END);money("120",result.get("received"));money("15",result.get("refunded"));assertEquals(1L,result.get("completed"));
         money("620",mapper.sales(null,BEGIN,END).get("received"));
         var trend=mapper.trend(40L,BEGIN,END);assertEquals(1,trend.size());money("120",trend.get(0).get("received"));money("15",trend.get(0).get("refunded"));
     }
     @Test void eventTimesHaveInclusiveStartExclusiveEndAndRefundOnlyDaysSurvive() {
-        insert("gas_order",1,40,"PAID",null);
-        insert("gas_pay_txn",1,9,"SUCCESS","2026-12-07 23:59:59");insert("gas_pay_txn",1,11,"SUCCESS","2026-12-09 00:00:00");
-        insert("gas_refund",1,3,"SUCCESS","2026-12-08 00:00:00",0);
+        insert("gas_order",1,40,"PAID",null,7,100);
+        insert("gas_pay_txn",1,9,"SUCCESS","2026-12-07 23:59:59",5,"REAL",7,"CNY","M-7","CARD");insert("gas_pay_txn",1,11,"SUCCESS","2026-12-09 00:00:00",6,"REAL",7,"CNY","M-7","CARD");
+        insert("gas_refund",1,3,"SUCCESS","2026-12-08 00:00:00",0,5);
         money("0",mapper.sales(40L,BEGIN,END).get("received"));
         assertEquals("2026-12-08",mapper.trend(40L,BEGIN,END).get(0).get("day"));
         money("3",mapper.trend(40L,BEGIN,END).get(0).get("refunded"));assertTrue(mapper.trend(99L,BEGIN,END).isEmpty());
     }
     @Test void currentTodosIgnoreDateAndCountPartialReceiptsAndReviewRefunds() {
-        insert("gas_order",1,40,"PAID",null);insert("gas_order",2,99,"PAID",null);
-        insert("gas_refund",1,1,"FAILED",null,1);insert("gas_refund",1,2,"PROCESSING",null,0);insert("gas_refund",2,3,"PROCESSING",null,0);
+        insert("gas_order",1,40,"PAID",null,7,100);insert("gas_order",2,99,"PAID",null,7,100);
+        insert("gas_pay_txn",1,100,"SUCCESS","2026-12-09",1,"REAL",7,"CNY","M-7","CARD");
+        insert("gas_order",3,40,"PAID",null,7,100);
+        insert("gas_pay_txn",3,100,"SUCCESS","2026-12-09",2,"TEST",7,"CNY","M-7","CARD");
+        insert("gas_refund",1,1,"FAILED",null,1,5);insert("gas_refund",1,2,"PROCESSING",null,0,5);insert("gas_refund",2,3,"PROCESSING",null,0,5);
         var todos=mapper.orderTodos(40L);assertEquals(1L,todos.get("redeem"));assertEquals(2L,todos.get("refunds"));
         insert("gas_purchase_batch",1,40,100);insert("gas_purchase_batch",2,40,100);insert("gas_purchase_batch",3,99,100);
         insert("gas_purchase_receipt",1,60);insert("gas_purchase_receipt",1,40);insert("gas_purchase_receipt",2,20);

@@ -5,7 +5,6 @@ import java.util.Date;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import com.gas.common.exception.ServiceException;
 import com.gas.common.utils.StringUtils;
@@ -29,10 +28,7 @@ public class H5SmsServiceImpl implements IH5SmsService
 {
     private static final String BIZ_VERIFY_CODE = "VERIFY_CODE";
     private static final String TEMPLATE_CODE = "H5_BIND_PHONE";
-    private static final String MOCK_CODE = "123456";
 
-    @Value("${gas.h5.mock-mode:false}")
-    private boolean mockMode;
 
     /** 手机号格式：1 开头 11 位 */
     private static final String PHONE_PATTERN = "^1[3-9]\\d{9}$";
@@ -76,17 +72,12 @@ public class H5SmsServiceImpl implements IH5SmsService
             throw new ServiceException("当前网络今日验证码已达上限，请明天再试");
         }
 
-        String code = mockMode ? MOCK_CODE : String.format("%06d", random.nextInt(1000000));
+        String code = String.format(java.util.Locale.ROOT, "%06d", random.nextInt(1000000));
         SmsSendResult result;
         try {
             result = smsSender.sendDetailed(phone, TEMPLATE_CODE, "{\"code\":\"" + code + "\"}", BIZ_VERIFY_CODE);
             if (result == null) result = SmsSendResult.unknown(TEMPLATE_CODE);
         } catch (Exception ignored) { result = SmsSendResult.unknown(TEMPLATE_CODE); }
-        boolean compatible = mockMode ? result.outcome() == SmsSendResult.Outcome.MOCK
-                : result.outcome() == SmsSendResult.Outcome.ACCEPTED;
-        if (result.successful() && !compatible)
-            result = new SmsSendResult(SmsSendResult.Outcome.REJECTED, TEMPLATE_CODE, null, "MODE_MISMATCH");
-
         // 真实验证码仅交给发送边界；日志永久掩码。SUCCESS仅表示平台受理，不代表送达。
         GasSmsLog smsLog = new GasSmsLog();
         smsLog.setPhone(phone);

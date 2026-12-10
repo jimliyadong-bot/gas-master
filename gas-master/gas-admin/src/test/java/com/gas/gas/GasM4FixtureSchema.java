@@ -17,7 +17,7 @@ final class GasM4FixtureSchema {
         new Source("gas_m2_inventory_accounting_upgrade.sql","5d981026ac83dba16f142897188ec49745e007b3aac70fed0abf848654cdf285",5,0,false),
         new Source("gas_m3_verification_upgrade.sql","9b0a6860afa6d57836e6673b67e836d92049e259e83af3baddb74f4602a71bbb",1,0,false),
         new Source("gas_m4_refund_upgrade.sql","8a4c0e7276f7e4e4a25f618ee9cd97287abcc09f71507de33a464ffd00f7abb9",1,1,false),
-        new Source("gas_m4_payment_route_upgrade.sql","1a2f288930598e8f16ffcfd3f2ee9b5aab3aedb44d76f8909b4d0071f111136b",0,1,false));
+        new Source("gas_m4_payment_route_upgrade.sql","86b71e83bc68d4c894a2835fb86013c5b0a57dc42dba809d62665037b5b1f6fa",0,1,false));
     private static final Pattern HEAD=Pattern.compile("(?is)^(create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?|alter\\s+table\\s+)([a-z][a-z0-9_]*)\\s*(\\(.*|add\\s+.*)$");
     static List<Ddl> load(Path root) throws Exception {
         List<Ddl> result=new ArrayList<>();Set<String> tables=new HashSet<>();

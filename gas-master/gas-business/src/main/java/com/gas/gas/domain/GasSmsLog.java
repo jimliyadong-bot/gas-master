@@ -36,7 +36,7 @@ public class GasSmsLog
     /** 请求IP（验证码限频用） */
     private String clientIp;
 
-    /** SUCCESS=平台受理(非送达)，FAILED=拒绝，MOCK=未真实发送，UNKNOWN=结果未知，DISABLED=未启用。 */
+    /** SUCCESS=平台受理(非送达)，FAILED=拒绝，UNKNOWN=结果未知，DISABLED=未启用。 */
     private String status;
 
     /** 阿里云 BizId */

@@ -1,27 +1,23 @@
 <template>
-  <div class="app-page">
+  <div class="app-page redeem-page">
     <van-nav-bar title="扫码核销" left-arrow @click-left="$router.push('/staff')" />
-    <PageIntro icon="scan" tone="green" eyebrow="ORDER VERIFICATION" title="先核验，再确认实际量" description="核验不扣库存；加气后在核验有效期内按实际量完成。" compact />
-    <div class="steps-strip steps-strip--staff"><b>01 扫码核验</b><i></i><span>02 实际加气</span><i></i><span>03 完成核销</span></div>
+    <ol class="redeem-steps" aria-label="核销流程">
+      <li :class="{ 'is-current': !order && !completed, 'is-done': order || completed }" :aria-current="!order && !completed ? 'step' : undefined"><span>1</span>扫码核验</li>
+      <li :class="{ 'is-current': !!order, 'is-done': !!completed }" :aria-current="order ? 'step' : undefined"><span>2</span>确认实际量</li>
+      <li :class="{ 'is-current': !!completed }" :aria-current="completed ? 'step' : undefined"><span>3</span>完成核销</li>
+    </ol>
     <van-notice-bar v-if="fatal" color="#b91c1c" :text="fatal" wrapable />
 
-    <van-cell-group inset title="司机核销码">
-      <van-field v-model.trim="token" label="动态码" placeholder="微信扫码或手动输入32位码" maxlength="32" class="mono-field" :disabled="busy || !!fatal" />
-    </van-cell-group>
-    <div class="actions">
+    <section class="scan-card" aria-label="司机核销码">
+      <h2><label for="redeem-driver-code">司机核销码</label></h2>
+      <van-field id="redeem-driver-code" v-model.trim="token" placeholder="微信扫码或手动输入32位码" aria-label="司机核销码" maxlength="32" class="mono-field" :disabled="busy || !!fatal" />
       <div class="scan-btn-row">
-        <van-button block round type="primary" plain class="staff-outline-btn" :disabled="busy || !!fatal" @click="onScan">微信扫一扫</van-button>
-        <van-button block round type="primary" class="staff-primary-btn" :disabled="busy || !!fatal || token.length !== 32" :loading="loading" @click="inspect">扫码核验订单</van-button>
+        <van-button block type="primary" icon="scan" class="staff-primary-btn" :disabled="busy || !!fatal" @click="onScan">微信扫一扫</van-button>
+        <van-button block plain type="primary" class="staff-outline-btn" :disabled="busy || !!fatal || token.length !== 32" :loading="loading" @click="inspect">扫码核验订单</van-button>
       </div>
-      <van-button v-if="route.query.orderNo" block round plain :disabled="busy || !!fatal" @click="recover">恢复／查询本单结果</van-button>
-    </div>
-
-    <van-cell-group inset title="本班已核验订单 · 刷新或断线后可恢复">
-      <van-cell title="刷新本班记录" is-link :clickable="!busy" @click="loadOpen(1)" />
-      <van-cell v-for="row in openRows" :key="row.orderNo" :title="row.orderNo" :label="`${row.gasType} / ${row.gunNo}号枪 · ${row.verificationStatus === 'COMPLETED' ? '已完成，可查询回执' : '截止 ' + deadline(row.expiresAtMillis)}`" is-link @click="selectOpen(row)" />
-      <van-cell v-if="openPage > 1" title="上一页" is-link @click="loadOpen(openPage - 1)" />
-      <van-cell v-if="hasMore" title="下一页" is-link @click="loadOpen(openPage + 1)" />
-    </van-cell-group>
+      <p class="scan-hint">核验不扣库存，加气后按实际量完成核销。</p>
+      <van-button v-if="route.query.orderNo" block plain class="recover-button" :disabled="busy || !!fatal" @click="recover">恢复／查询本单结果</van-button>
+    </section>
 
     <template v-if="order">
       <van-cell-group inset title="已核验，请与司机核对" class="verified-card">
@@ -29,24 +25,36 @@
         <van-cell title="站点/枪号" :value="`${order.stationName} / ${order.gunNo}号枪`" />
         <van-cell title="会员手机号" :value="order.memberPhone || '-'" />
         <van-cell title="实付金额" :value="`¥${order.payAmount}`" value-class="amount" />
-        <van-cell title="预计气量" label="仅供参考，请填写实际量" :value="`${order.estVolume} ${unit}`" />
+        <van-cell title="预计气量" :label="order.rehearsal ? '演练订单，无实际加气' : '仅供参考，请填写实际量'" :value="`${order.estVolume} ${unit}`" />
         <van-cell title="核验截止" :value="deadline(order.expiresAtMillis)" label="刷新页面不续期；交班后须重新扫码" />
       </van-cell-group>
       <van-notice-bar v-if="pending" text="已有提交记录：保留原实际量，重试不会重复记账。也可查询服务器结果。" wrapable />
       <van-notice-bar v-if="draftError" :text="draftError" wrapable />
-      <van-cell-group inset title="实际加气量" class="volume-card">
+      <van-cell-group inset v-if="!order.rehearsal" title="实际加气量" class="volume-card">
         <van-field v-model="actualVolume" type="number" label="确认量" placeholder="请输入实际加气量" class="volume-field" :disabled="busy || !!pending || !!draftError">
           <template #right-icon><span class="unit-pill">{{ unit }}</span></template>
         </van-field>
       </van-cell-group>
       <div class="actions">
-        <van-button block round type="primary" class="staff-primary-btn" :loading="submitting" :disabled="busy || !!fatal || !!draftError" @click="submit">{{ pending ? '按原实际量重试完成' : '在线完成核销' }}</van-button>
+        <van-button block round type="primary" class="staff-primary-btn" :loading="submitting" :disabled="busy || !!fatal || !!draftError" @click="submit">{{ order.rehearsal ? '完成演练核销' : pending ? '按原实际量重试完成' : '在线完成核销' }}</van-button>
       </div>
     </template>
 
-    <van-empty v-if="completed" class="completed-empty" :description="`核销完成，实际量 ${completed.actualVolume} ${completed.gasType === 'CNG' ? 'm³' : 'kg'} 已记账`">
+    <van-empty v-if="completed" class="completed-empty" :description="completed.rehearsal ? '演练核销完成，无实际加气' : `核销完成，实际量 ${completed.actualVolume} ${completed.gasType === 'CNG' ? 'm³' : 'kg'} 已记账`">
       <van-button round type="primary" size="small" class="staff-primary-btn" @click="$router.replace('/staff')">返回工作台</van-button>
     </van-empty>
+
+    <section class="records-card" aria-label="本班核验记录">
+      <div class="records-heading"><h2>本班核验记录</h2><van-button size="small" plain icon="replay" aria-label="刷新本班记录" :disabled="busy || !!fatal" @click="loadOpen(1)">刷新</van-button></div>
+      <p class="records-hint">刷新或断线后，可从记录继续处理订单。</p>
+      <p v-if="recordsError" class="records-hint" role="alert">{{ recordsError }}</p>
+      <p v-else-if="recordsLoaded && !openRows.length" class="records-hint">本页暂无核验记录</p>
+      <van-cell-group v-if="openRows.length || openPage > 1 || hasMore" :border="false">
+        <van-cell v-for="row in openRows" :key="row.orderNo" :title="row.orderNo" :label="`${row.gasType} / ${row.gunNo}号枪 · ${['COMPLETED', 'DRILL_DONE'].includes(row.verificationStatus) ? '已完成，可查询回执' : '截止 ' + deadline(row.expiresAtMillis)}`" is-link :clickable="!busy && !fatal" @click="selectOpen(row)" />
+        <van-cell v-if="openPage > 1" title="上一页" is-link :clickable="!busy && !fatal" @click="loadOpen(openPage - 1)" />
+        <van-cell v-if="hasMore" title="下一页" is-link :clickable="!busy && !fatal" @click="loadOpen(openPage + 1)" />
+      </van-cell-group>
+    </section>
   </div>
 </template>
 <script setup>
@@ -72,6 +80,7 @@ const fatal = ref('')
 const openRows = ref([])
 const openPage = ref(1)
 const hasMore = ref(false)
+const recordsError = ref(''), recordsLoaded = ref(false)
 const busy = computed(() => loading.value || submitting.value)
 const unit = computed(() => order.value?.gasType === 'CNG' ? 'm³' : 'kg')
 let live = true
@@ -117,7 +126,7 @@ function display(data) {
   completed.value = null
   order.value = null
   if (!data) { showToast('本班无可恢复核验，请重新扫码'); return }
-  if (data.verificationStatus === 'COMPLETED') {
+  if (['COMPLETED', 'DRILL_DONE'].includes(data.verificationStatus)) {
     completed.value = data
     openRows.value = openRows.value.map(row => row.orderNo === data.orderNo ? { ...row, verificationStatus: 'COMPLETED' } : row)
     try { clearRedeemAttempt(sessionStorage, data) } catch { showToast('已完成，原重试记录未能清理') }
@@ -131,7 +140,8 @@ function display(data) {
   } catch (error) { draftError.value = error.message }
 }
 async function inspect() {
-  if (busy.value || fatal.value || !/^[0-9a-f]{32}$/.test(token.value)) return
+  if (busy.value || fatal.value) return
+  if (!/^[0-9a-f]{32}$/.test(token.value)) { showToast('请输入正确的32位核销码'); return }
   const requested = token.value
   const request = ++sequence
   loading.value = true
@@ -157,12 +167,13 @@ async function recover() {
 }
 async function loadOpen(page = 1) {
   if (busy.value || fatal.value) return
+  recordsError.value = ''; recordsLoaded.value = false
   const request = ++sequence
   loading.value = true
   try {
     const data = (await openRedeemVerifications(page, identity)).data
-    if (current(request)) { openRows.value = data.rows; openPage.value = data.page; hasMore.value = data.hasMore }
-  } catch { if (live && request === sequence) openRows.value = [] }
+    if (current(request)) { openRows.value = data.rows; openPage.value = data.page; hasMore.value = data.hasMore; recordsLoaded.value = true }
+  } catch { if (live && request === sequence) { openRows.value = []; recordsError.value = '核验记录加载失败，请点击刷新重试' } }
   finally { if (live && request === sequence) loading.value = false }
 }
 async function selectOpen(row) {
@@ -183,15 +194,15 @@ async function onScan() {
 async function submit() {
   if (busy.value || fatal.value || !order.value || draftError.value) return
   const submitted = order.value
-  const volume = actualVolume.value.trim()
-  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(volume) || !(Number(volume) > 0)) {
+  const volume = submitted.rehearsal ? '0' : actualVolume.value.trim()
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(volume) || (!submitted.rehearsal && !(Number(volume) > 0))) {
     showToast('实际加气量须大于0且最多两位小数'); return
   }
   const request = ++sequence
   submitting.value = true // Includes the confirmation dialog, preventing double-click races.
   try {
     identity.assertCurrent()
-    if (!await confirmDialog(`确认实际加气量为 ${volume} ${unit.value}？`)) return
+    if (!await confirmDialog(submitted.rehearsal ? '确认完成本次演练？实际加气量为零。' : `确认实际加气量为 ${volume} ${unit.value}？`)) return
     if (!current(request) || order.value !== submitted) return
     let attempt
     try { attempt = retainRedeemAttempt(sessionStorage, submitted, volume) }
@@ -214,14 +225,36 @@ onBeforeUnmount(() => { live = false; sequence++; window.removeEventListener('st
 </script>
 
 <style scoped>
+.redeem-steps { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 16px; padding: 0; list-style: none; }
+.redeem-steps li { display: flex; align-items: center; gap: 5px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.redeem-steps li span { display: grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; border-radius: 50%; background: #e5ebf4; font-size: 10px; }
+.redeem-steps li.is-current { color: var(--staff-deep); font-weight: 700; }
+.redeem-steps li.is-current span { background: var(--staff); color: #fff; }
+.redeem-steps li.is-done span { background: var(--staff-soft); color: var(--staff-deep); }
+.scan-card, .records-card { margin: 0 16px 14px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); }
+.scan-card h2, .records-heading h2 { margin: 0; font-size: 15px; color: var(--ink); }
+.scan-card .mono-field { margin: 14px 0 12px; padding: 11px 12px; border: 1px solid var(--line-strong); border-radius: 9px; background: #f8fafc; }
+.scan-card .mono-field::after { display: none; }
+.scan-card .van-button, .redeem-page > .actions .van-button { min-height: 40px; height: 40px; border-radius: 10px; font-size: 13px; }
+.scan-hint, .records-hint { margin: 12px 0 0; font-size: 11px; line-height: 1.7; color: var(--muted); }
+.scan-card .recover-button { margin-top: 12px; color: var(--ink-2); border-color: var(--line-strong); background: var(--surface); box-shadow: none; }
+.records-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.records-heading .van-button { min-height: 30px; height: 30px; padding: 0 10px; border-radius: 8px; box-shadow: none; }
+.records-card :deep(.van-cell) { padding: 10px 0; font-size: 12px; }
+.records-card :deep(.van-cell__label) { font-size: 11px; }
+.records-card .van-cell-group { margin-top: 8px; border-radius: 0; box-shadow: none; }
+.verified-card :deep(.van-cell), .volume-card :deep(.van-cell) { padding: 10px 14px; font-size: 13px; }
+.verified-card :deep(.van-cell__label) { font-size: 11px; }
+.verified-card, .volume-card { border-radius: 14px; box-shadow: none; }
 .scan-btn-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .staff-primary-btn {
-  background: linear-gradient(135deg, #129c7c 0%, #0a6d57 100%) !important;
-  box-shadow: var(--shadow-staff) !important;
+  background: var(--staff) !important;
+  border-color: var(--staff) !important;
+  box-shadow: none !important;
 }
 .staff-outline-btn {
   background: var(--staff-soft) !important;
@@ -253,8 +286,5 @@ onBeforeUnmount(() => { live = false; sequence++; window.removeEventListener('st
 .completed-empty {
   border-color: var(--staff-border);
   background: #f3fbf8;
-}
-@media (max-width: 340px) {
-  .scan-btn-row { grid-template-columns: 1fr; }
 }
 </style>

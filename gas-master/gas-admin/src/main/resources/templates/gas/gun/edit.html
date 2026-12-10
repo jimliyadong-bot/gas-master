@@ -24,11 +24,9 @@
 			<div class="form-group">
 				<label class="col-sm-3 control-label is-required">气种：</label>
 				<div class="col-sm-8">
-					<select class="form-control" name="gasType" id="gasType" required>
-						<option value="">请选择气种</option>
-						<option th:each="dict : ${@dict.getType('gas_type')}" th:text="${dict.dictLabel}" th:value="${dict.dictValue}"
-							th:selected="${dict.dictValue == gun.gasType}"></option>
-					</select>
+					<input type="hidden" name="gasType" id="gasType" th:value="${gun.gasType}">
+					<p class="form-control-static" th:text="${@dict.getLabel('gas_type', gun.gasType)}"></p>
+					<span class="help-block">气种创建后不可修改，调整气种请停用旧枪并新建枪号、设置价格。</span>
 				</div>
 			</div>
 			<div class="form-group">

@@ -10,15 +10,17 @@
         <result property="createTime" column="create_time"/>
     </resultMap>
     <sql id="pendingScope">
-        station_id = #{stationId} and status in ('WAIT_CONFIRM','WAIT_PAY','PAID','REFUNDING')
+        station_id = #{stationId} and status in ('WAIT_CONFIRM','WAIT_PAY','PAID','DRILL_READY','REFUNDING')
+        and (o.status not in ('PAID','REFUNDING') or <include refid="com.gas.gas.mapper.GasOrderMapper.verifiedPaymentExists"/>)
+        and (o.status != 'DRILL_READY' or (binary database()=binary 'gas_rehearsal' and o.order_no like 'TR%'))
         <if test="status != 'ALL'">and status = #{status}</if>
     </sql>
     <select id="pendingCount" resultType="long">
-        select count(*) from gas_order where <include refid="pendingScope"/>
+        select count(*) from gas_order o where <include refid="pendingScope"/>
     </select>
     <select id="pending" resultMap="PendingResult">
         select order_no, status, gun_no, gas_type, est_volume, create_time
-        from gas_order where <include refid="pendingScope"/>
+        from gas_order o where <include refid="pendingScope"/>
         order by create_time, order_id limit 20 offset #{offset}
     </select>
     <sql id="ownScope">s.station_id = #{stationId} and (s.h5_member_id = #{memberId} or (s.h5_member_id is null and s.active_flag is null and exists(select 1 from gas_h5_legacy_staff_map lm where lm.member_id=#{memberId} and lm.mapping_status='VERIFIED' and lm.legacy_user_id=s.user_id)))</sql>
@@ -26,14 +28,16 @@
         select count(*) from gas_shift s where <include refid="ownScope"/> and s.active_flag is null
     </select>
     <select id="history" resultMap="com.gas.gas.mapper.GasShiftMapper.GasShiftResult">
-        select <include refid="com.gas.gas.mapper.GasShiftMapper.columns"/>
+        select <include refid="com.gas.gas.mapper.GasShiftMapper.reportedColumns"/>
         from gas_shift s left join gas_station st on st.station_id = s.station_id
+        <include refid="com.gas.gas.mapper.GasShiftMapper.auditClosedShift"/>
         where <include refid="ownScope"/> and s.active_flag is null
         order by s.shift_id desc limit 20 offset #{offset}
     </select>
     <select id="ownShift" resultMap="com.gas.gas.mapper.GasShiftMapper.GasShiftResult">
-        select <include refid="com.gas.gas.mapper.GasShiftMapper.columns"/>
+        select <include refid="com.gas.gas.mapper.GasShiftMapper.reportedColumns"/>
         from gas_shift s left join gas_station st on st.station_id = s.station_id
+        <include refid="com.gas.gas.mapper.GasShiftMapper.auditClosedShift"/>
         where <include refid="ownScope"/> and s.shift_id = #{shiftId}
     </select>
 </mapper>

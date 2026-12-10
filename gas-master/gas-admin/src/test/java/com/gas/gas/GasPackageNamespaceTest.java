@@ -40,7 +40,7 @@ class GasPackageNamespaceTest {
                 ApplicationConfig.class.getAnnotation(MapperScan.class).value());
         var config = yaml("application.yml");
         assertEquals("com.gas.**.domain", config.getProperty("mybatis.typeAliasesPackage"));
-        assertEquals("com.gas.web.controller.tool", config.getProperty("springdoc.group-configs[0].packages-to-scan"));
+        assertEquals("com.gas.web.controller.gas,com.gas.web.controller.h5", config.getProperty("springdoc.group-configs[0].packages-to-scan"));
     }
 
     @Test void servletDeploymentUsesTheRenamedApplication() {

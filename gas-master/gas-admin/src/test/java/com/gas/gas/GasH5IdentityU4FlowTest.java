@@ -32,12 +32,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Test-created refund permissions belong ONLY to the generated role/user and are removed afterward.
  */
 @EnabledIfEnvironmentVariable(named="GAS_ALLOW_H5_IDENTITY_U4",matches="true")
-@org.springframework.context.annotation.Import(H5IdentityU4Configuration.class)
+@org.springframework.context.annotation.Import({H5IdentityU4Configuration.class, FixtureGateway.class, OwnedChannelFixtures.class})
 @org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(classes=com.gas.GasApplication.class,webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
-    "gas.h5.identity-v1.enabled=true","gas.sms.mode=MOCK","server.address=127.0.0.1","spring.quartz.auto-startup=false","spring.quartz.job-store-type=memory",
+    "gas.h5.identity-v1.enabled=true","server.address=127.0.0.1","spring.quartz.auto-startup=false","spring.quartz.job-store-type=memory",
     "spring.datasource.druid.master.url=jdbc:mysql://127.0.0.1:3306/ry?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai",
-    "spring.datasource.druid.slave.enabled=false","gas.h5.mock-mode=true","ruoyi.addressEnabled=false",
+    "spring.datasource.druid.slave.enabled=false","ruoyi.addressEnabled=false",
     "shiro.user.captchaEnabled=false","csrf.enabled=true","logging.level.com.gas=INFO"})
 class GasH5IdentityU4FlowTest {
     @LocalServerPort int port;
@@ -54,10 +54,13 @@ class GasH5IdentityU4FlowTest {
     @Autowired RefundSettlementService settlement;
     @Autowired GasRefundMapper refunds;
     @Autowired GasBuyerMerchantMapper merchants;
-    @Autowired MockPayGateway mock;
+    @Autowired FixtureGateway provider;
+    @Autowired OwnedChannelFixtures.Inbox smsInbox;
+    @Autowired com.gas.gas.service.IH5OrderService testedOrders;
+    @Autowired com.gas.gas.mapper.GasPayTxnMapper testedPayments;
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean InventoryReservationV2Service recovery;
     private final ObjectMapper json=new ObjectMapper();
-    private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http=HttpClient.newBuilder().cookieHandler(new java.net.CookieManager()).connectTimeout(Duration.ofSeconds(5)).build();
     private final List<Fixture> fixtures=new ArrayList<>();
     private final Set<String> openids=new LinkedHashSet<>(), phones=new LinkedHashSet<>();
     private final Map<String,Integer> expectedAudits=new HashMap<>();
@@ -373,7 +376,7 @@ class GasH5IdentityU4FlowTest {
     private long receive(Fixture f,long batch,String qty,String request) throws Exception {return ok(post("/api/h5/m/batches/"+batch+"/receipts",f.managerJwt,receipt(request,qty))).path("data").path("receiptId").asLong();}
     private Consumer login() throws Exception {return login("U4-"+key());}
     private Consumer login(String code) throws Exception {
-        String openid="MOCK-"+code;openids.add(openid);
+        String openid="owned-"+code;openids.add(openid);
         var authorize=send("GET","/api/h5/wx/authorize?redirect=/index",null,null);
         assertEquals(302,authorize.statusCode());String state=param(authorize.headers().firstValue("Location").orElseThrow(),"state");
         var callback=send("GET","/api/h5/wx/callback?code="+code+"&state="+state,null,null);assertEquals(302,callback.statusCode());
@@ -419,7 +422,7 @@ class GasH5IdentityU4FlowTest {
         assertEquals(0,count("select count(*) from gas_member where phone=?",phone));assertEquals(0,count("select count(*) from gas_sms_log where phone=?",phone));phones.add(phone);
         reject(post("/api/h5/sms/bind-phone",member.token,Map.of("phone",phone,"code","123456")));
         ok(post("/api/h5/sms/send-code",member.token,Map.of("phone",phone)));
-        String token=ok(post("/api/h5/sms/bind-phone",member.token,Map.of("phone",phone,"code","123456"))).path("token").asText();assertFalse(token.isBlank());
+        String token=ok(post("/api/h5/sms/bind-phone",member.token,Map.of("phone",phone,"code",smsInbox.received(phone)))).path("token").asText();assertFalse(token.isBlank());
         return new Consumer(member.id,token);
     }
     private long coupon(Fixture f,Consumer member) {
@@ -440,10 +443,12 @@ class GasH5IdentityU4FlowTest {
     private void pay(Order order) throws Exception {
         ok(post("/api/h5/c/order/"+order.no+"/pay",order.customer.token,Map.of()));
         String trade=text("select out_trade_no from gas_pay_txn where order_id=?",order.id);
-        String query="/api/pay/mock/cashier/pay?outTradeNo="+trade;
-        assertTrue(send("POST",query,null,null).body().contains("支付成功"),"mock cashier result");
-        assertTrue(send("POST",query,null,null).body().contains("支付成功"),"duplicate mock callback result");
-        assertEquals("PAID",state(order));assertEquals("MOCK",text("select gateway_mode_snapshot from gas_pay_txn where order_id=?",order.id));
+        var txn = testedPayments.selectByOutTradeNo(trade);
+        for (int delivery = 0; delivery < 2; delivery++) {
+            assertEquals("success", testedOrders.handleNotify(txn.getMerchantId(), trade, "owned-" + trade,
+                    "WECHAT", txn.getAmount().toPlainString(), "{}"));
+        }
+        assertEquals("PAID",state(order));assertEquals("REAL",text("select gateway_mode_snapshot from gas_pay_txn where order_id=?",order.id));
     }
     private String inspect(Fixture f,Order order) throws Exception {
         String code=ok(get("/api/h5/c/order/"+order.no+"/token",order.customer.token)).path("data").path("token").asText();
@@ -455,7 +460,7 @@ class GasH5IdentityU4FlowTest {
     private String state(Order order){return text("select status from gas_order where order_id=?",order.id);}
     private void finish(long id,RefundResult.Status result) {
         var row=refunds.find(id);assertTrue(fixtures.stream().anyMatch(f->f.station==row.getStationId()),"dispatch only owned fixture");
-        mock.resolveMockRefund(merchants.selectMerchantById(row.getMerchantId()),row.toRequest(),result);
+        provider.resolveRefund(merchants.selectMerchantById(row.getMerchantId()),row.toRequest(),result);
         // Only advance the owned retry clock: no global task, no fabricated channel result in SQL.
         assertEquals(1,jdbc.update("update gas_refund set next_attempt_at=date_sub(now(6),interval 1 second) where refund_id=? and lease_token is null and status='PROCESSING'",id));
         var answer=dispatcher.dispatch(id);assertTrue(answer.claimed());assertNull(answer.failure());
@@ -492,7 +497,7 @@ class GasH5IdentityU4FlowTest {
     }
     private String base(){return "http://127.0.0.1:"+port;}
     private HttpResponse<String> send(String method,String path,String token,Object body) throws Exception {
-        var request=HttpRequest.newBuilder(URI.create(base()+path)).timeout(Duration.ofSeconds(20)).header("Accept",path.startsWith("/api/pay/mock/")?"text/html":"application/json").header("X-Requested-With","XMLHttpRequest");
+        var request=HttpRequest.newBuilder(URI.create(base()+path)).timeout(Duration.ofSeconds(20)).header("Accept","application/json").header("X-Requested-With","XMLHttpRequest");
         if(token!=null)request.header("Authorization","Bearer "+token);
         if(body!=null)request.header("Content-Type","application/json");
         request.method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));

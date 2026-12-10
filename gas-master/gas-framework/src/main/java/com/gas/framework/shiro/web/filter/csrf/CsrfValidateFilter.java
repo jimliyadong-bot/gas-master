@@ -29,7 +29,7 @@ public class CsrfValidateFilter extends AccessControlFilter
             throws Exception
     {
         HttpServletRequest httpServletRequest = (HttpServletRequest) request;
-        if (!isAllowMethod(httpServletRequest))
+        if (isSafeMethod(httpServletRequest))
         {
             return true;
         }
@@ -44,7 +44,7 @@ public class CsrfValidateFilter extends AccessControlFilter
     {
         Object obj = ShiroUtils.getSession().getAttribute(ShiroConstants.CSRF_TOKEN);
         String sessionToken = Convert.toStr(obj, "");
-        if (StringUtils.isEmpty(requestToken) || !requestToken.equalsIgnoreCase(sessionToken))
+        if (StringUtils.isEmpty(requestToken) || !requestToken.equals(sessionToken))
         {
             return false;
         }
@@ -58,10 +58,10 @@ public class CsrfValidateFilter extends AccessControlFilter
         return false;
     }
 
-    private boolean isAllowMethod(HttpServletRequest request)
+    private boolean isSafeMethod(HttpServletRequest request)
     {
         String method = request.getMethod();
-        return "POST".equalsIgnoreCase(method);
+        return "GET".equals(method) || "HEAD".equals(method) || "OPTIONS".equals(method);
     }
 
     public List<String> getCsrfWhites()

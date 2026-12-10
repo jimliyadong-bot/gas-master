@@ -34,21 +34,34 @@ async function decode(page) {
   const decoded = jsQR(new Uint8ClampedArray(image.pixels), image.width, image.height)
   assert.ok(decoded, 'QR must decode'); return decoded.data
 }
-async function fixture(role = 'MEMBER', mutation = null) {
+async function fixture(role = 'MEMBER', mutation = null, rehearsal = false) {
   const context = await browser.newContext({ viewport: { width: 375, height: 900 } })
   await context.addInitScript(() => localStorage.setItem('h5_token', 'm3-ui-fake-token'))
   const page = await context.newPage(); page.setDefaultTimeout(10000)
   const state = { now: Date.now(), issued: [], held: [], holdToken: false, failToken: false, expired: false, holdInspection: false, holdCompletion: false, posts: [], unexpected: [], errors: [], inspected: false }
-  const order = { memberId: 71, orderNo: 'M3-UI-ORDER', stationName: '核验测试站', status: 'PAID', gasType: 'CNG', gunNo: 1, payAmount: 280, orderAmount: 280, estVolume: 80, memberPhone: '139****0001' }
+  const order = { memberId: 71, orderNo: 'M3-UI-ORDER', stationName: '核验测试站', rehearsal, status: rehearsal ? 'DRILL_READY' : 'PAID', gasType: 'CNG', gunNo: 1, payAmount: 280, orderAmount: 280, estVolume: 80, memberPhone: '139****0001' }
   const proof = { ...order, verificationId: 'f'.repeat(32), shiftId: 7, verificationStatus: 'ACTIVE', expiresAtMillis: state.now + 1800000, expiresAt: '2026-11-22 18:00:00' }
   page.on('pageerror', error => state.errors.push(error.message))
+  // Vite adds version queries after a component changes. Keep them in the fixture,
+  // so a suffix-only route matcher cannot silently bypass instrumentation again.
+  await context.route(/\/src\/router\/index\.js(?:\?.*)?$/, async route => {
+    const response = await route.fetch(); const source = await response.text()
+    const versioned = source.replace(/(\/src\/views\/(?:MemberToken|OrderDetail|StaffRedeem)\.vue)([^"']*)(?=["'])/g,
+      (_, path, query) => `${path}${query}${query ? '&' : '?'}m3-fixture-version=1`)
+    assert.notEqual(versioned, source, 'fixture must exercise versioned component URLs')
+    await route.fulfill({ response, body: versioned })
+  })
   // Observe completion of the actual async handlers, not merely transport fulfillment.
   // Wrappers live only in intercepted Vite responses; production files remain untouched.
-  await context.route('**/src/views/*.vue', async route => {
-    const path = new URL(route.request().url()).pathname
+  await context.route(/\/src\/views\/[^/?]+\.vue(?:\?.*)?$/, async route => {
+    const url = new URL(route.request().url()), path = url.pathname
+    // Vue's style/template subrequests share the .vue pathname, but are not setup modules.
+    if (url.searchParams.has('vue') || url.searchParams.has('type')) return route.continue()
     const names = path.endsWith('/MemberToken.vue') ? ['refresh'] : path.endsWith('/OrderDetail.vue') ? ['loadOrder', 'refreshToken'] : path.endsWith('/StaffRedeem.vue') ? ['inspect', 'submit', 'recover'] : []
     if (!names.length) return route.continue()
     const response = await route.fetch(); let source = await response.text()
+    source = source.replace(/(\/src\/components\/DynamicQr\.vue)([^"']*)(?=["'])/g,
+      (_, path, query) => `${path}${query}${query ? '&' : '?'}m3-fixture-version=1`)
     const vueImport = source.match(/from\s+["']([^"']*\/vue\.js[^"']*)["']/)
     assert.ok(vueImport, 'use the exact Vue module imported by the component')
     source = `import { nextTick as __m3NextTick } from ${JSON.stringify(vueImport[1])};\n` + source
@@ -75,7 +88,9 @@ async function fixture(role = 'MEMBER', mutation = null) {
     }
     await route.fulfill({ response, body: source })
   })
-  if (mutation === 'expiry-guard') await context.route('**/src/components/DynamicQr.vue', async route => {
+  if (mutation === 'expiry-guard') await context.route(/\/src\/components\/DynamicQr\.vue(?:\?.*)?$/, async route => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.has('vue') || url.searchParams.has('type')) return route.continue()
     const response = await route.fetch(); const source = await response.text()
     const guard = /Number\.isFinite\(props\.expiresAt\)\s*&&\s*props\.expiresAt\s*>\s*now\.value/
     assert.ok(guard.test(source), 'negative control must remove the real expiry guard')
@@ -84,8 +99,10 @@ async function fixture(role = 'MEMBER', mutation = null) {
   await context.route('**/api/**', async route => {
     const url = new URL(route.request().url()), path = url.pathname
     if (!path.startsWith('/api/')) return route.continue()
+    if (path === '/api/h5/c/order/list') return route.fulfill({ json: { code: 0, rows: [] } })
     const ok = data => route.fulfill({ json: { code: 0, data } })
     if (path === '/api/h5/c/me') return ok({ role, memberId: 71, userId: 21, stationId: role === 'MEMBER' ? null : 7, phoneBound: true })
+    if (path === '/api/h5/s/workbench') return ok({ myShift: false, activeShift: null })
     if (path === '/api/h5/c/order/M3-UI-ORDER') return ok(order)
     if (path === '/api/h5/c/order/M3-UI-ORDER/refund') return ok({ orderNo: order.orderNo, orderStatus: order.status, latest: null, requested: null, canApply: order.status === 'PAID' })
     if (path === '/api/h5/c/member/token' || path === '/api/h5/c/order/M3-UI-ORDER/token') {
@@ -105,7 +122,7 @@ async function fixture(role = 'MEMBER', mutation = null) {
     if (path === '/api/h5/s/redeem') {
       state.posts.push(route.request().postDataJSON())
       if (state.holdCompletion) { state.held.push({ route, payload: { ...order, status: 'COMPLETED', actualVolume: 120 } }); return }
-      return ok({ ...order, status: 'COMPLETED', actualVolume: 120 })
+      return ok({ ...order, status: rehearsal ? 'DRILL_DONE' : 'COMPLETED', actualVolume: rehearsal ? 0 : 120 })
     }
     state.unexpected.push(path); return route.fulfill({ json: { code: 500, msg: 'unexpected test API' } })
   })
@@ -121,6 +138,27 @@ async function staffReady(f) {
   await f.page.getByRole('button', { name: '扫码核验订单', exact: true }).click()
   if (!f.state.holdInspection) await waitFor(async () => await f.page.getByPlaceholder('请输入实际加气量').isEnabled(), 'inspection not ready')
 }
+test('演练订单出示动态码，当班员工以零实际量提交', { skip: !enabled }, async () => {
+  const member = await fixture('MEMBER', null, true)
+  try {
+    await member.page.goto(origin + '/order/M3-UI-ORDER')
+    assert.equal(await decode(member.page), member.state.issued[0].payload.token)
+    assert.equal(await member.page.locator('.refund-panel').count(), 0)
+  } finally { await member.close() }
+
+  const staff = await fixture('STAFF', null, true)
+  try {
+    await staff.page.goto(origin + '/staff/redeem')
+    await staff.page.getByPlaceholder('微信扫码或手动输入32位码').fill('a'.repeat(32))
+    await staff.page.getByRole('button', { name: '扫码核验订单', exact: true }).click()
+    await staff.page.getByRole('button', { name: '完成演练核销' }).click()
+    await staff.page.locator('.van-dialog__confirm').click()
+    await staff.page.getByText('演练核销完成，无实际加气').waitFor()
+    assert.equal(Number(staff.state.posts[0].actualVolume), 0)
+    assert.equal(await staff.page.getByPlaceholder('请输入实际加气量').count(), 0)
+  } finally { await staff.close() }
+})
+
 async function changeIdentity(page) {
   await page.evaluate(() => { localStorage.setItem('h5_token', 'm3-ui-another-fake-token'); window.dispatchEvent(new StorageEvent('storage', { key: 'h5_token', newValue: 'm3-ui-another-fake-token' })) })
   await page.getByText(/身份.*变化/).first().waitFor()

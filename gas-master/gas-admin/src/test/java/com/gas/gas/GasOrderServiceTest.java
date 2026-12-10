@@ -61,8 +61,9 @@ import com.gas.gas.service.IInventoryService;
  *
  * @author gas
  */
+@org.springframework.context.annotation.Import(com.gas.gas.pay.FixtureGateway.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-        "spring.quartz.auto-startup=false", "gas.h5.mock-mode=true" })
+        "spring.quartz.auto-startup=false", })
 @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="GAS_ALLOW_DB_TESTS",matches="true")
 class GasOrderServiceTest extends M2LocalAccountingTestSupport
 {
@@ -210,7 +211,7 @@ class GasOrderServiceTest extends M2LocalAccountingTestSupport
 
         // 会员（已绑手机号）
         jdbcTemplate.update("insert into gas_member (openid, phone, phone_bound_at, status, create_time) "
-                + "values (?, '1390000" + tag + "', sysdate(), '0', sysdate())", "MOCK-ORD-" + tag);
+                + "values (?, '1390000" + tag + "', sysdate(), '0', sysdate())", "owned-ORD-" + tag);
         Long memberId = jdbcTemplate.queryForObject("select last_insert_id()", Long.class);
         ownedMembers.add(memberId);
 
@@ -227,7 +228,7 @@ class GasOrderServiceTest extends M2LocalAccountingTestSupport
 
     private H5User member(Long memberId)
     {
-        return H5User.member("MOCK-ORD", memberId, true);
+        return H5User.member("owned-ORD", memberId, true);
     }
 
     private Long newTemplate(Long buyerId, String tag, String faceValue, String threshold, int totalQty)
@@ -274,7 +275,7 @@ class GasOrderServiceTest extends M2LocalAccountingTestSupport
         // 发起支付（mock 网关）
         Map<String, Object> pay = orderService.pay(user, order.getOrderNo());
         assertNotNull(pay.get("payUrl"));
-        assertTrue(String.valueOf(pay.get("payUrl")).contains("/api/pay/mock/cashier"));
+        assertTrue(String.valueOf(pay.get("payUrl")).contains("https://provider.invalid/checkout"));
         GasPayTxn txn = txnMapper.selectPayingByOrderId(order.getOrderId());
         assertNotNull(txn, "支付流水已创建");
 
@@ -568,7 +569,7 @@ class GasOrderServiceTest extends M2LocalAccountingTestSupport
     {
         Long[] ids = prepare("M", true);
         com.gas.gas.domain.GasCoupon coupon = issueCoupon(ids, "M", "5.00", "20.00", 1);
-        Long otherMember=insertGenerated("insert into gas_member(openid,phone,phone_bound_at,status,create_time) values('MOCK-ORD-OTHER','13800000000',sysdate(),'0',sysdate())");
+        Long otherMember=insertGenerated("insert into gas_member(openid,phone,phone_bound_at,status,create_time) values('owned-ORD-OTHER','13800000000',sysdate(),'0',sysdate())");
         ownedMembers.add(otherMember);
         assertThrows(ServiceException.class, () -> orderService.createOrder(member(otherMember), ids[2], new BigDecimal("35.00"), coupon.getCouponId()));
         assertThrows(ServiceException.class, () -> orderService.createOrder(member(ids[3]), ids[2], new BigDecimal("10.00"), coupon.getCouponId()));

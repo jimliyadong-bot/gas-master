@@ -25,7 +25,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT,properties={
     "server.address=127.0.0.1","spring.quartz.auto-startup=false","spring.quartz.job-store-type=memory",
     "spring.datasource.druid.master.url=jdbc:mysql://127.0.0.1:3306/ry?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai",
-    "spring.datasource.druid.slave.enabled=false","gas.h5.mock-mode=true","ruoyi.addressEnabled=false"})
+    "spring.datasource.druid.slave.enabled=false","ruoyi.addressEnabled=false"})
 class GasM2ActiveHttpSmokeTest
 {
     @LocalServerPort int port;

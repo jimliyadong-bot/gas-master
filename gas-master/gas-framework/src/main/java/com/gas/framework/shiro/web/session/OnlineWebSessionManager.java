@@ -145,7 +145,22 @@ public class OnlineWebSessionManager extends DefaultWebSessionManager
                 }
                 invalidCount++;
                 needOfflineIdList.add(userOnline.getSessionId());
-                userOnlineService.removeUserCache(userOnline.getLoginName(), userOnline.getSessionId());
+                try
+                {
+                    userOnlineService.removeUserCache(userOnline.getLoginName(), userOnline.getSessionId());
+                }
+                catch (RuntimeException cleanupFailure)
+                {
+                    // Queue cleanup must not stop invalid-session deletion or the remaining candidates.
+                    log.error("Failed to remove invalid session {} from the user session queue.",
+                            userOnline.getSessionId(), cleanupFailure);
+                }
+            }
+            catch (RuntimeException validationFailure)
+            {
+                // A cache/DB failure is not evidence of expiry. Leave this candidate for a later scan.
+                log.error("Failed to validate session {}; keeping it for a later validation attempt.",
+                        userOnline.getSessionId(), validationFailure);
             }
 
         }

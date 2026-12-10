@@ -2,7 +2,7 @@ package com.gas.gas.sms;
 
 /** Only bounded, non-secret metadata. ACCEPTED means provider acceptance, never handset delivery. */
 public record SmsSendResult(Outcome outcome, String templateCode, String providerBizId, String reason) {
-    public enum Outcome { MOCK, ACCEPTED, REJECTED, UNKNOWN, DISABLED }
+    public enum Outcome { ACCEPTED, REJECTED, UNKNOWN, DISABLED }
     public SmsSendResult {
         if (outcome == null) throw new IllegalArgumentException("SMS outcome required");
         if (templateCode == null || !templateCode.matches("[A-Za-z0-9_]{1,32}")) throw new IllegalArgumentException("Invalid SMS template identifier");
@@ -10,7 +10,7 @@ public record SmsSendResult(Outcome outcome, String templateCode, String provide
         if (outcome == Outcome.ACCEPTED && providerBizId == null) throw new IllegalArgumentException("SMS acceptance requires receipt");
         if (reason != null && !reason.matches("[A-Z_]{1,64}")) throw new IllegalArgumentException("Invalid SMS outcome category");
     }
-    public boolean successful() { return outcome == Outcome.MOCK || outcome == Outcome.ACCEPTED; }
+    public boolean successful() { return outcome == Outcome.ACCEPTED; }
     public String auditStatus() {
         return switch (outcome) { case ACCEPTED -> "SUCCESS"; case REJECTED -> "FAILED"; default -> outcome.name(); };
     }

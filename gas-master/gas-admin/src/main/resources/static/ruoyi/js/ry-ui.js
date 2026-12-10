@@ -1052,11 +1052,7 @@ var table = {
                     type: type,
                     dataType: dataType,
                     data: data,
-                    beforeSend: function (xhr, settings) {
-                        var csrftoken = $('meta[name=csrf-token]').attr('content');
-                        if ($.common.equalsIgnoreCase(settings.type, "POST")) {
-                            xhr.setRequestHeader("X-CSRF-Token", csrftoken);
-                        }
+                    beforeSend: function () {
                         $.modal.loading("正在处理中，请稍候...");
                     },
                     success: function(result) {
@@ -1236,11 +1232,7 @@ var table = {
                     type: "post",
                     dataType: "json",
                     data: data,
-                    beforeSend: function (xhr, settings) {
-                        var csrftoken = $('meta[name=csrf-token]').attr('content');
-                        if (($.common.equalsIgnoreCase(settings.type, "POST"))) {
-                            xhr.setRequestHeader("X-CSRF-Token", csrftoken);
-                        }
+                    beforeSend: function () {
                         $.modal.loading("正在处理中，请稍候...");
                         $.modal.disable();
                     },
@@ -1260,11 +1252,7 @@ var table = {
                     type: "post",
                     dataType: "json",
                     data: data,
-                    beforeSend: function (xhr, settings) {
-                        var csrftoken = $('meta[name=csrf-token]').attr('content');
-                        if (($.common.equalsIgnoreCase(settings.type, "POST"))) {
-                            xhr.setRequestHeader("X-CSRF-Token", csrftoken);
-                        }
+                    beforeSend: function () {
                         $.modal.loading("正在处理中，请稍候...");
                     },
                     success: function(result) {
@@ -1290,11 +1278,7 @@ var table = {
                     type: "post",
                     dataType: "json",
                     data: data,
-                    beforeSend: function (xhr, settings) {
-                        var csrftoken = $('meta[name=csrf-token]').attr('content');
-                        if (($.common.equalsIgnoreCase(settings.type, "POST"))) {
-                            xhr.setRequestHeader("X-CSRF-Token", csrftoken);
-                        }
+                    beforeSend: function () {
                         $.modal.loading("正在处理中，请稍候...");
                     },
                     success: function(result) {

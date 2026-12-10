@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="GasApplication (dev)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+    <module name="gas-admin" />
+    <option name="PROGRAM_PARAMETERS" value="--spring.profiles.active=dev --server.address=127.0.0.1 --server.port=9090 --gas.h5.identity-v1.enabled=true --spring.quartz.job-store-type=memory --spring.quartz.auto-startup=false" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="com.gas.GasApplication" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

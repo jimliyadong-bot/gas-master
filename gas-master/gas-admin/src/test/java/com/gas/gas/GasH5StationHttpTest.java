@@ -39,9 +39,10 @@ import com.gas.gas.mapper.GasStationMapper;
  * 需要显式GAS_ALLOW_DB_TESTS=true及事先确认的本地ry测试库；按本轮ID清理。
  */
 @EnabledIfEnvironmentVariable(named = "GAS_ALLOW_DB_TESTS", matches = "true")
+@org.springframework.context.annotation.Import(OwnedChannelFixtures.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1", "spring.quartz.auto-startup=false", "spring.quartz.job-store-type=memory",
-        "gas.h5.mock-mode=true", "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false",
+        "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false",
         "shiro.user.captchaEnabled=false" })
 class GasH5StationHttpTest extends M2LocalAccountingTestSupport
 {
@@ -59,7 +60,7 @@ class GasH5StationHttpTest extends M2LocalAccountingTestSupport
     @Autowired private com.gas.gas.mapper.GasPayTxnMapper payments;
     private boolean traceBrowserStopped=true;
     private final ObjectMapper json = new ObjectMapper();
-    private final HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
+    private final HttpClient client = HttpClient.newBuilder().cookieHandler(new java.net.CookieManager()).followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(5)).build();
     private final List<Fixture> fixtures = new ArrayList<>();
     private final Set<Long> buyerIds = new LinkedHashSet<>();
@@ -409,7 +410,7 @@ class GasH5StationHttpTest extends M2LocalAccountingTestSupport
     private String login() throws Exception
     {
         String code = "M1HTTP-" + IdUtils.fastSimpleUUID();
-        openids.add("MOCK-" + code);
+        openids.add("owned-" + code);
         HttpResponse<String> authorize = send("GET", "/api/h5/wx/authorize?redirect=/index", null, null);
         assertEquals(302, authorize.statusCode());
         String state = param(authorize.headers().firstValue("Location").orElseThrow(), "state");

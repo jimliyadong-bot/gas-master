@@ -21,6 +21,9 @@ public interface GasGunMapper
      */
     public GasGun selectGunById(Long gunId);
 
+    /** 仅锁枪主表；调价、删价、编辑和删枪共用此锁，必须在事务内调用。 */
+    public GasGun selectGunByIdForUpdate(Long gunId);
+
     /**
      * 校验站点下枪号唯一
      */

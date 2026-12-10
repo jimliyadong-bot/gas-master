@@ -1,11 +1,13 @@
 package com.gas.quartz.service.impl;
 
 import java.util.List;
+import java.util.HashSet;
 import jakarta.annotation.PostConstruct;
 import org.quartz.JobDataMap;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
+import org.quartz.impl.matchers.GroupMatcher;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,11 +41,18 @@ public class SysJobServiceImpl implements ISysJobService
     @PostConstruct
     public void init() throws SchedulerException, TaskException
     {
-        scheduler.clear();
         List<SysJob> jobList = jobMapper.selectJobAll();
+        var stale = new HashSet<>(scheduler.getJobKeys(GroupMatcher.anyJobGroup()));
         for (SysJob job : jobList)
         {
+            if (ScheduleUtils.isExampleTarget(job.getInvokeTarget())) continue;
             ScheduleUtils.createScheduleJob(scheduler, job);
+            stale.remove(ScheduleUtils.getJobKey(job.getJobId(), job.getJobGroup()));
+        }
+        for (JobKey key : stale)
+        {
+            if (ScheduleUtils.isManagedJob(scheduler.getJobDetail(key)))
+                ScheduleUtils.deleteManagedJob(scheduler, key);
         }
     }
 
@@ -86,7 +95,8 @@ public class SysJobServiceImpl implements ISysJobService
         int rows = jobMapper.updateJob(job);
         if (rows > 0)
         {
-            scheduler.pauseJob(ScheduleUtils.getJobKey(jobId, jobGroup));
+            JobKey key = ScheduleUtils.getJobKey(jobId, jobGroup);
+            if (ScheduleUtils.managedJobExists(scheduler, key)) scheduler.pauseJob(key);
         }
         return rows;
     }
@@ -101,12 +111,16 @@ public class SysJobServiceImpl implements ISysJobService
     public int resumeJob(SysJob job) throws SchedulerException
     {
         Long jobId = job.getJobId();
+        SysJob stored = jobMapper.selectJobById(jobId);
+        if (stored == null || ScheduleUtils.isExampleTarget(stored.getInvokeTarget()))
+            throw new SchedulerException("任务不存在或为已停用的演示任务");
         String jobGroup = job.getJobGroup();
         job.setStatus(ScheduleConstants.Status.NORMAL.getValue());
         int rows = jobMapper.updateJob(job);
         if (rows > 0)
         {
-            scheduler.resumeJob(ScheduleUtils.getJobKey(jobId, jobGroup));
+            JobKey key = ScheduleUtils.getJobKey(jobId, jobGroup);
+            if (ScheduleUtils.managedJobExists(scheduler, key)) scheduler.resumeJob(key);
         }
         return rows;
     }
@@ -125,7 +139,7 @@ public class SysJobServiceImpl implements ISysJobService
         int rows = jobMapper.deleteJobById(jobId);
         if (rows > 0)
         {
-            scheduler.deleteJob(ScheduleUtils.getJobKey(jobId, jobGroup));
+            ScheduleUtils.deleteManagedJob(scheduler, ScheduleUtils.getJobKey(jobId, jobGroup));
         }
         return rows;
     }
@@ -181,12 +195,13 @@ public class SysJobServiceImpl implements ISysJobService
     {
         boolean result = false;
         Long jobId = job.getJobId();
-        SysJob tmpObj = selectJobById(job.getJobId());
+        SysJob tmpObj = selectJobById(jobId);
+        if (tmpObj == null || ScheduleUtils.isExampleTarget(tmpObj.getInvokeTarget())) return false;
         // 参数
         JobDataMap dataMap = new JobDataMap();
         dataMap.put(ScheduleConstants.TASK_PROPERTIES, tmpObj);
         JobKey jobKey = ScheduleUtils.getJobKey(jobId, tmpObj.getJobGroup());
-        if (scheduler.checkExists(jobKey))
+        if (ScheduleUtils.isManagedJob(scheduler.getJobDetail(jobKey)))
         {
             result = true;
             scheduler.triggerJob(jobKey, dataMap);
@@ -238,15 +253,11 @@ public class SysJobServiceImpl implements ISysJobService
      */
     public void updateSchedulerJob(SysJob job, String jobGroup) throws SchedulerException, TaskException
     {
-        Long jobId = job.getJobId();
-        // 判断是否存在
-        JobKey jobKey = ScheduleUtils.getJobKey(jobId, jobGroup);
-        if (scheduler.checkExists(jobKey))
-        {
-            // 防止创建时存在数据问题 先移除，然后在执行创建操作
-            scheduler.deleteJob(jobKey);
-        }
+        JobKey previousKey = ScheduleUtils.getJobKey(job.getJobId(), jobGroup);
+        boolean moved = !jobGroup.equals(job.getJobGroup());
+        boolean removePrevious = moved && ScheduleUtils.managedJobExists(scheduler, previousKey);
         ScheduleUtils.createScheduleJob(scheduler, job);
+        if (removePrevious) ScheduleUtils.deleteManagedJob(scheduler, previousKey);
     }
 
     /**

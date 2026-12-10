@@ -1,7 +1,6 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="我的订单" left-arrow @click-left="$router.back()" />
-    <PageIntro icon="order" eyebrow="MY ORDERS" title="每笔加气，都有记录" description="查看支付进度与历史订单，下拉即可刷新。" compact />
     <van-loading v-if="access === 'loading'" class="access-state">正在确认身份…</van-loading>
     <van-empty v-else-if="access === 'bind'" description="绑定手机号后即可查看订单">
       <van-button type="primary" round to="/bind">去绑定手机号</van-button>
@@ -13,11 +12,11 @@
       <van-button round @click="checkAccess">重试</van-button>
     </van-empty>
     <van-pull-refresh v-else-if="access === 'ready'" v-model="refreshing" @refresh="onRefresh">
-      <van-list v-model:loading="loading" v-model:error="loadError" error-text="订单加载失败，点击重试" :finished="finished" finished-text="没有更多了" @load="load">
-        <RouterLink v-for="o in orders" :key="o.orderNo" :to="`/order/${o.orderNo}`" class="order-card" :class="'accent-' + o.status">
+      <van-list v-model:loading="loading" v-model:error="loadError" error-text="订单加载失败，点击重试" :finished="finished" :finished-text="orders.length >= 10 ? '已显示全部订单' : ''" @load="load">
+        <RouterLink v-for="o in orders" :key="o.orderNo" :to="`/order/${o.orderNo}`" class="order-card"
+                    :aria-label="`${o.stationName || '加气站'}，${statusText(o.status)}，¥${o.payAmount}，查看订单${o.orderNo}`">
           <div class="order-heading">
             <div class="station-title">
-              <span class="station-dot" aria-hidden="true"></span>
               <strong>{{ o.stationName || '加气站' }}</strong>
             </div>
             <span :class="['status', 'st-' + o.status]">{{ statusText(o.status) }}</span>
@@ -25,22 +24,18 @@
           <div class="order-body">
             <div class="order-spec">
               <div class="spec-tags">
-                <span :class="o.gasType === 'CNG' ? 'gas-tag-cng' : 'gas-tag-lng'">{{ o.gasType }}</span>
-                <span class="gun-label">{{ o.gunNo }}号枪</span>
+                <span>{{ o.gasType }}</span><span aria-hidden="true">·</span><span>{{ o.gunNo }}号枪</span>
               </div>
-              <p v-if="o.estVolume">预计 {{ o.estVolume }} {{ o.gasType === 'CNG' ? 'm³' : 'kg' }} · 仅供参考</p>
+              <time>{{ o.createTime }}</time>
             </div>
             <div class="order-price">
-              <small>应付 / 实付</small>
+              <small>{{ o.rehearsal ? '演练收款' : '应付 / 实付' }}</small>
               <strong class="amount"><span class="yen">¥</span>{{ o.payAmount }}</strong>
             </div>
-          </div>
-          <div class="order-footer">
-            <time>{{ o.createTime }}</time>
-            <span>查看详情 <AppIcon name="chevron" :size="14" /></span>
+            <AppIcon class="order-chevron" name="chevron" :size="14" aria-hidden="true" />
           </div>
         </RouterLink>
-        <van-empty v-if="finished && !orders.length" description="暂无订单，到站扫码即可快速加气下单">
+        <van-empty v-if="finished && !orders.length" description="暂无订单">
           <div class="empty-actions">
             <van-button type="primary" round @click="showStationEntry = true">扫码加气下单</van-button>
             <van-button plain type="primary" round to="/member-token">出示会员码</van-button>
@@ -53,6 +48,7 @@
 </template>
 
 <script setup>
+import { orderStatusText as statusText } from '../utils/order-status'
 import AppIcon from '../components/AppIcon.vue'
 import StationEntrySheet from '../components/StationEntrySheet.vue'
 import { ref, onMounted, onUnmounted } from 'vue'
@@ -86,18 +82,6 @@ async function checkAccess() {
 onMounted(checkAccess)
 onUnmounted(() => { requestGeneration++ })
 
-const STATUS_TEXT = {
-  WAIT_CONFIRM: '待确认',
-  WAIT_PAY: '待支付',
-  PAID: '待使用',
-  COMPLETED: '已完成',
-  CLOSED: '已关闭',
-  REFUNDING: '退款中',
-  REFUNDED: '已退款'
-}
-function statusText(s) {
-  return STATUS_TEXT[s] || s
-}
 
 async function load() {
   if (access.value !== 'ready' || refreshing.value || finished.value || loadError.value || pendingGeneration === requestGeneration) return
@@ -153,6 +137,8 @@ async function onRefresh() {
 
 <style scoped>
 .access-state { padding: 36px 16px; text-align: center; }
+.van-pull-refresh { padding-top: 12px; }
+.van-pull-refresh :deep(.van-pull-refresh__track) { min-height: calc(100dvh - 160px); }
 .empty-actions {
   display: flex;
   flex-direction: column;
@@ -163,11 +149,10 @@ async function onRefresh() {
 .order-card {
   position: relative;
   display: block;
-  margin: 0 16px 12px;
-  padding: 15px 16px 13px;
+  margin: 0 16px 10px;
+  padding: 12px 14px;
   border: 1px solid rgba(15, 31, 56, 0.06);
-  border-left: 3.5px solid #cbd5e1;
-  border-radius: 16px;
+  border-radius: 14px;
   background: var(--surface);
   color: var(--ink);
   text-decoration: none;
@@ -175,12 +160,7 @@ async function onRefresh() {
   transition: transform 0.14s ease, box-shadow 0.16s ease;
 }
 .order-card:active { transform: scale(0.985); }
-.accent-PAID { border-left-color: var(--gas-cng); }
-.accent-WAIT_PAY, .accent-WAIT_CONFIRM { border-left-color: #e59326; }
-.accent-REFUNDING, .accent-REFUNDED { border-left-color: var(--gas-lng); }
-.accent-COMPLETED { border-left-color: var(--brand); }
-
-.order-heading, .order-body, .order-footer {
+.order-heading, .order-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -191,13 +171,6 @@ async function onRefresh() {
   align-items: center;
   gap: 7px;
   min-width: 0;
-}
-.station-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--brand);
-  flex-shrink: 0;
 }
 .order-heading strong {
   min-width: 0;
@@ -220,50 +193,35 @@ async function onRefresh() {
 .st-COMPLETED { color: var(--brand-deep); background: var(--brand-soft); }
 .st-REFUNDING, .st-REFUNDED { color: #5b46e8; background: var(--gas-lng-bg); }
 
-.order-body { padding: 14px 0 13px; }
-.order-spec { min-width: 0; }
+.order-body { padding-top: 10px; gap: 8px; }
+.order-spec { min-width: 0; flex: 1; }
 .spec-tags {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-}
-.gun-label {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #f2f5fa;
-  font-size: 11px;
-  font-weight: 600;
   color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.5;
 }
-.order-spec p {
+.order-spec time {
+  display: block;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
-  margin-top: 8px;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
 }
-.order-price { text-align: right; flex-shrink: 0; }
+.order-price { text-align: right; min-width: 0; max-width: 45%; }
 .order-price small, .order-price strong { display: block; }
 .order-price small { font-size: 10px; color: var(--muted); margin-bottom: 3px; }
 .order-price strong {
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 800;
   letter-spacing: -0.03em;
   overflow-wrap: anywhere;
 }
 .order-price .yen { font-size: 14px; font-weight: 700; margin-right: 1px; }
 
-.order-footer {
-  border-top: 1px solid #eef2f8;
-  padding-top: 10px;
-  font-size: 11px;
-  color: var(--muted-2);
-}
-.order-footer span {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  color: var(--brand-deep);
-  font-weight: 600;
-}
+.order-chevron { flex-shrink: 0; color: var(--muted-2); }
 </style>

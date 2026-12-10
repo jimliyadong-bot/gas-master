@@ -1,9 +1,12 @@
 package com.gas.framework.config;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.apache.shiro.cache.CacheManager;
-import org.apache.shiro.lang.codec.Base64;
 import org.apache.shiro.mgt.SecurityManager;
 import org.apache.shiro.spring.security.interceptor.AuthorizationAttributeSourceAdvisor;
 import org.apache.shiro.spring.web.ShiroFilterFactoryBean;
@@ -356,7 +359,26 @@ public class ShiroConfig
         cookieRememberMeManager.setCookie(rememberMeCookie());
         if (StringUtils.isNotEmpty(cipherKey))
         {
-            cookieRememberMeManager.setCipherKey(Base64.decode(cipherKey));
+            byte[] key;
+            try
+            {
+                key = Base64.getDecoder().decode(cipherKey);
+                String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(key));
+                if ((key.length != 16 && key.length != 24 && key.length != 32)
+                        || "328210758f95e4a020c14083517160fba8884382f56c1122d63ff25efc746adc".equals(fingerprint))
+                {
+                    throw new IllegalArgumentException();
+                }
+            }
+            catch (IllegalArgumentException e)
+            {
+                throw new IllegalStateException("记住我密钥必须使用独立生成的 Base64 编码 AES 密钥");
+            }
+            catch (NoSuchAlgorithmException e)
+            {
+                throw new IllegalStateException(e);
+            }
+            cookieRememberMeManager.setCipherKey(key);
         }
         else
         {

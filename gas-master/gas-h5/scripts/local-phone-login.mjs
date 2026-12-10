@@ -60,6 +60,18 @@ try {
     plugins: [...config.plugins, {
       name: 'local-phone-console-help',
       configureServer(server) {
+        server.middlewares.use('/local-phone-login', (req, res) => {
+          const link = /^\/([a-f0-9]{32})\/([a-f0-9]{32})$/.exec(req.url)
+          if (!link || req.method !== 'GET') { res.writeHead(404); res.end(); return }
+          const [, code, proof] = link
+          res.writeHead(302, {
+            'Set-Cookie': `gas_wx_${code}=${proof}; Path=/api/h5/wx; HttpOnly; SameSite=Lax; Max-Age=60`,
+            'Location': `/mine?h5_code=${code}`,
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer'
+          })
+          res.end()
+        })
         server.middlewares.use('/api/h5/wx/authorize', (_req, res) => {
           res.writeHead(200, { 'Content-Type': 'text/plain; charset=UTF-8', 'Cache-Control': 'no-store' })
           res.end('请回到本地登录工具的终端，输入已绑定的手机号，再打开新生成的一次性链接。')

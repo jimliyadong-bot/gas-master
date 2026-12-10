@@ -1,5 +1,6 @@
 package com.gas.quartz.util;
 
+import java.util.Set;
 import org.quartz.CronScheduleBuilder;
 import org.quartz.CronTrigger;
 import org.quartz.Job;
@@ -26,6 +27,37 @@ import com.gas.quartz.domain.SysJob;
  */
 public class ScheduleUtils
 {
+    private static final Set<String> BUSINESS_TASKS = Set.of("gasOrderTask.closeExpired",
+            "gasOrderTask.recoverReservations", "gasRemindTask.scanDaily", "gasRefundTask.retry");
+
+    public static boolean isExampleTarget(String target)
+    {
+        String owner = JobInvokeUtil.getBeanName(target);
+        return "ryTask".equals(owner) || "com.gas.quartz.task.RyTask".equals(owner);
+    }
+
+    public static boolean isManagedJob(JobDetail detail)
+    {
+        if (detail == null || (detail.getJobClass() != QuartzJobExecution.class
+                && detail.getJobClass() != QuartzDisallowConcurrentExecution.class)) return false;
+        Object data = detail.getJobDataMap().get(ScheduleConstants.TASK_PROPERTIES);
+        return data instanceof SysJob job && job.getJobId() != null && job.getJobGroup() != null
+                && detail.getKey().equals(getJobKey(job.getJobId(), job.getJobGroup()));
+    }
+
+    public static boolean managedJobExists(Scheduler scheduler, JobKey key) throws SchedulerException
+    {
+        JobDetail existing = scheduler.getJobDetail(key);
+        if (existing == null) return false;
+        if (!isManagedJob(existing)) throw new SchedulerException("调度键已被其他任务占用：" + key);
+        return true;
+    }
+
+    public static void deleteManagedJob(Scheduler scheduler, JobKey key) throws SchedulerException
+    {
+        if (managedJobExists(scheduler, key)) scheduler.deleteJob(key);
+    }
+
     /**
      * 得到quartz任务类
      *
@@ -71,26 +103,21 @@ public class ScheduleUtils
 
         // 按新的cronExpression表达式构建一个新的trigger
         CronTrigger trigger = TriggerBuilder.newTrigger().withIdentity(getTriggerKey(jobId, jobGroup))
-                .withSchedule(cronScheduleBuilder).build();
+                .forJob(jobDetail).withSchedule(cronScheduleBuilder).build();
 
         // 放入参数，运行时的方法可以获取
         jobDetail.getJobDataMap().put(ScheduleConstants.TASK_PROPERTIES, job);
 
-        // 判断是否存在
-        if (scheduler.checkExists(getJobKey(jobId, jobGroup)))
+        if (CronUtils.getNextExecution(job.getCronExpression()) == null)
         {
-            // 防止创建时存在数据问题 先移除，然后在执行创建操作
-            scheduler.deleteJob(getJobKey(jobId, jobGroup));
+            deleteManagedJob(scheduler, jobDetail.getKey());
+            return;
         }
-
-        // 判断任务是否过期
-        if (StringUtils.isNotNull(CronUtils.getNextExecution(job.getCronExpression())))
-        {
-            // 执行调度任务
-            scheduler.scheduleJob(jobDetail, trigger);
-        }
-
-        // 暂停任务
+        managedJobExists(scheduler, jobDetail.getKey());
+        var previousTrigger = scheduler.getTrigger(trigger.getKey());
+        if (previousTrigger != null && !jobDetail.getKey().equals(previousTrigger.getJobKey()))
+            throw new SchedulerException("触发器已被其他任务占用：" + trigger.getKey());
+        scheduler.scheduleJob(jobDetail, Set.of(trigger), true);
         if (job.getStatus().equals(ScheduleConstants.Status.PAUSE.getValue()))
         {
             scheduler.pauseJob(ScheduleUtils.getJobKey(jobId, jobGroup));
@@ -127,15 +154,29 @@ public class ScheduleUtils
      */
     public static boolean whiteList(String invokeTarget)
     {
+        if (StringUtils.isBlank(invokeTarget) || isExampleTarget(invokeTarget)) return false;
         String packageName = StringUtils.substringBefore(invokeTarget, "(");
+        if (BUSINESS_TASKS.contains(packageName))
+        {
+            return invokeTarget.equals(packageName) || invokeTarget.equals(packageName + "()");
+        }
         int count = StringUtils.countMatches(packageName, ".");
         if (count > 1)
         {
-            return StringUtils.startsWithAny(invokeTarget, Constants.JOB_WHITELIST_STR);
+            return isTaskPackage(JobInvokeUtil.getBeanName(invokeTarget));
         }
-        Object obj = SpringUtils.getBean(StringUtils.split(invokeTarget, ".")[0]);
+        String beanName = JobInvokeUtil.getBeanName(invokeTarget);
+        if (StringUtils.isBlank(beanName) || !SpringUtils.containsBean(beanName)) return false;
+        Object obj = SpringUtils.getBean(beanName);
         String beanPackageName = obj.getClass().getPackage().getName();
-        return StringUtils.startsWithAny(beanPackageName, Constants.JOB_WHITELIST_STR)
+        return isTaskPackage(beanPackageName)
                 && !StringUtils.startsWithAny(beanPackageName, Constants.JOB_ERROR_STR);
+    }
+
+    private static boolean isTaskPackage(String name)
+    {
+        for (String allowed : Constants.JOB_WHITELIST_STR)
+            if (name.equals(allowed) || name.startsWith(allowed + ".")) return true;
+        return false;
     }
 }

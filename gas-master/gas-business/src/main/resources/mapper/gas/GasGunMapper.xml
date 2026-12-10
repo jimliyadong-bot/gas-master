@@ -61,6 +61,11 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 		where g.station_id = #{stationId} and g.gun_no = #{gunNo} limit 1
 	</select>
 
+    <!-- 不联查站点/采购商，避免调价时隐式获取上游业务锁。 -->
+    <select id="selectGunByIdForUpdate" resultMap="GasGunResult" useCache="false" flushCache="true">
+        select * from gas_gun where gun_id = #{gunId} for update
+    </select>
+
 	<select id="countGunByStationId" parameterType="Long" resultType="int">
 		select count(1) from gas_gun where station_id = #{stationId}
 	</select>

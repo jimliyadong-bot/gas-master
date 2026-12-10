@@ -58,15 +58,15 @@ class GasM4RefundDispatchTest {
         final GasPayTxnMapper payments=mock(GasPayTxnMapper.class);final GasBuyerMerchantMapper merchants=mock(GasBuyerMerchantMapper.class);
         final GasRefund row=GasRefund.intent(request,"a".repeat(32),"CUSTOMER",30,30,10,20,"member:30");
         final GasOrder order=new GasOrder();final GasPayTxn payment=new GasPayTxn();final GasBuyerMerchant m=new GasBuyerMerchant();
-        final MockPayGateway mockGateway=mock(MockPayGateway.class);final PayGatewayRouter router=new PayGatewayRouter();
+        final FixtureGateway mockGateway=mock(FixtureGateway.class);final PayGatewayRouter router=new PayGatewayRouter();
         final RefundDispatchTransactions service=new RefundDispatchTransactions(refunds,orders,payments,merchants,router);
         MetadataFixture(){
             TransactionSynchronizationManager.setActualTransactionActive(true);TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
             row.setRefundId(9L);row.setLeaseToken(first.token());row.setLeaseUntil(LocalDateTime.of(2099,1,1,0,0));when(refunds.find(9)).thenReturn(row);when(refunds.lock(9)).thenReturn(row);
             order.setOrderId(1L);order.setMemberId(30L);order.setBuyerId(10L);order.setStationId(20L);order.setMerchantId(3L);order.setStatus("REFUNDING");order.setPayAmount(new BigDecimal("88.00"));order.setRefundedAmount(BigDecimal.ZERO);when(orders.selectOrderByIdForUpdate(1L)).thenReturn(order);
             m.setMerchantId(3L);m.setBuyerId(10L);m.setMerchantNo("M-3");m.setChannel("LAKALA");when(merchants.selectMerchantById(3L)).thenReturn(m);
-            payment.setOrderId(1L);payment.setMerchantId(3L);payment.setOutTradeNo("PAY-1");payment.setChannelTradeNo("CH-1");payment.setAmount(new BigDecimal("88.00"));PaymentRouteSnapshot.capture(payment,m,"MOCK");payment.setTxnId(2L);payment.setStatus("SUCCESS");when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment));
-            ReflectionTestUtils.setField(router,"mockMode",true);ReflectionTestUtils.setField(router,"mockPayGateway",mockGateway);
+            payment.setOrderId(1L);payment.setMerchantId(3L);payment.setOutTradeNo("PAY-1");payment.setChannelTradeNo("CH-1");payment.setAmount(new BigDecimal("88.00"));PaymentRouteSnapshot.capture(payment,m,"REAL");payment.setTxnId(2L);payment.setStatus("SUCCESS");when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment));
+            ReflectionTestUtils.setField(router,"lakalaPayGateway",mockGateway);
             when(refunds.claim(eq(9L),eq(0L),anyString())).thenReturn(1);when(refunds.liveLease(9,first.token())).thenReturn(1);when(refunds.releaseLease(eq(9L),eq(first.token()),nullable(String.class))).thenReturn(1);
             when(refunds.appendEvent(anyString(),eq(9L),eq(1L),anyString(),nullable(String.class),nullable(String.class),nullable(String.class))).thenReturn(1);
         }
@@ -75,7 +75,7 @@ class GasM4RefundDispatchTest {
     @Test void zeroClaimNeverProducesAPlan(){var f=new MetadataFixture();when(f.refunds.claim(eq(9L),eq(0L),anyString())).thenReturn(0);assertNull(f.service.claim(9));}
     @Test void channelFinalOrUnexpectedOrderGoesOnlyToLocalInspection(){var f=new MetadataFixture();f.row.setChannelStatus("SUCCESS");f.row.setChannelRefundNo("RECEIPT");assertTrue(f.service.claim(9).localOnly());f.row.setChannelStatus("UNKNOWN");f.row.setChannelRefundNo(null);f.order.setStatus("PAID");assertTrue(f.service.claim(9).localOnly());verifyNoInteractions(f.payments,f.merchants);}
     @Test void everyNetworkPlanIsBoundToFreshOriginalPaymentRoute(){var f=new MetadataFixture();assertEquals(request,f.service.network(first,false).request());verify(f.merchants).selectMerchantById(3L);verify(f.merchants,never()).selectMerchantByBuyerId(any());verifyNoInteractions(f.mockGateway);}
-    @Test void changedModeIsRejectedOnLaterRpc(){var f=new MetadataFixture();assertNotNull(f.service.network(first,false));ReflectionTestUtils.setField(f.router,"mockMode",false);assertThrows(ServiceException.class,()->f.service.network(first,true));verifyNoInteractions(f.mockGateway);}
+    @Test void changedModeIsRejectedOnLaterRpc(){var f=new MetadataFixture();assertNotNull(f.service.network(first,false));f.payment.setGatewayModeSnapshot("HISTORICAL");assertThrows(ServiceException.class,()->f.service.network(first,true));verifyNoInteractions(f.mockGateway);}
     @Test void changedRequestFactsAreRejectedBeforeNetwork(){var f=new MetadataFixture();f.payment.setAmount(new BigDecimal("89.00"));assertThrows(ServiceException.class,()->f.service.network(first,false));verifyNoInteractions(f.mockGateway);}
     @Test void expiredOrReplacedLeaseCannotAuthorizeRpc(){var f=new MetadataFixture();when(f.refunds.liveLease(9,first.token())).thenReturn(0);assertNull(f.service.network(first,false));f.row.setLeaseToken("c".repeat(32));assertNull(f.service.network(first,false));verifyNoInteractions(f.payments,f.merchants,f.mockGateway);}
     @Test void heldOrAcceptedEvidenceBlocksUnknownResubmission(){var f=new MetadataFixture();f.row.setReviewRequired(1);assertNull(f.service.network(first,false));f.row.setReviewRequired(0);f.row.setChannelStatus("PROCESSING");assertNull(f.service.network(first,true));verifyNoInteractions(f.mockGateway);}

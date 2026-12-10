@@ -40,7 +40,7 @@ import com.gas.gas.service.IInventoryService;
 
 /** 阶段6集成测试：连真实 MySQL，逐用例事务回滚 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-        "spring.quartz.auto-startup=false", "gas.h5.mock-mode=true" })
+        "spring.quartz.auto-startup=false", })
 @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named="GAS_ALLOW_DB_TESTS",matches="true")
 class GasStaffServiceTest extends M2LocalAccountingTestSupport
 {

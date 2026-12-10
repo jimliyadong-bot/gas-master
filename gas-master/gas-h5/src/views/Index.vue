@@ -1,5 +1,5 @@
 <template>
-  <div class="app-page home-page">
+  <div class="app-page home-page" :class="{ 'consumer-home': !isWorkRole, 'staff-home': auth.isStaff, 'manager-home': auth.isStationAdmin }">
     <header class="home-header">
       <div class="brand">
         <span class="brand-mark" :class="{ 'brand-mark--staff': auth.isStaff, 'brand-mark--manager': auth.isStationAdmin }">
@@ -7,7 +7,6 @@
         </span>
         <div>
           <strong>加气站</strong>
-          <p>CLEAN ENERGY · 智慧移动服务</p>
         </div>
       </div>
       <span class="header-role" :class="{ 'header-role--staff': auth.isStaff, 'header-role--manager': auth.isStationAdmin, 'header-role--guest': !auth.me }">
@@ -16,163 +15,63 @@
       </span>
     </header>
 
-    <section class="home-hero" :class="{ 'home-hero--staff': auth.isStaff, 'home-hero--manager': auth.isStationAdmin }">
-      <div class="hero-glow" aria-hidden="true"></div>
-      <div class="hero-art" aria-hidden="true"><AppIcon name="station" :size="136" /></div>
-      <div class="hero-top">
-        <p class="hero-eyebrow">{{ auth.isStationAdmin ? 'STATION MANAGEMENT' : auth.isStaff ? 'STAFF WORKSPACE' : 'BETTER JOURNEY' }}</p>
-        <span v-if="auth.me && !auth.isMember && auth.me.stationName" class="hero-station-chip">{{ auth.me.stationName }}</span>
-      </div>
-      <h1>{{ auth.isStationAdmin ? '本站经营，心中有数' : auth.isStaff ? '每次服务，都有条不紊' : '为每一程，补足能量' }}</h1>
-      <p class="hero-description">{{ auth.isStationAdmin ? '采购、补货与库存，清晰掌握。' : auth.isStaff ? '管理当班，核对订单，高效服务。' : '便捷加气，轻松查看每一笔订单。' }}</p>
-      <van-button v-if="!auth.loggedIn" block class="hero-action" :disabled="!loginOptions || loginBusy" @click="onAuth">
-        {{ loginOptions?.mockMode ? '继续上次测试登录' : '微信授权登录' }}
-        <AppIcon name="arrow" :size="17" />
-      </van-button>
-      <template v-else-if="auth.me">
-        <van-button v-if="!auth.phoneBound" block class="hero-action" @click="$router.push('/bind')">
-          验证手机号
-          <AppIcon name="arrow" :size="17" />
-        </van-button>
-        <van-button v-else-if="auth.isMember" block class="hero-action" @click="$router.push('/orders')">
-          我的订单 / 下单
-          <AppIcon name="arrow" :size="17" />
-        </van-button>
-        <van-button v-else-if="auth.isStationAdmin" block class="hero-action" @click="$router.push('/manager')">
-          本站采购 / 补货 / 库存
-          <AppIcon name="arrow" :size="17" />
-        </van-button>
-        <van-button v-else block class="hero-action" @click="$router.push('/staff')">
-          员工工作台
-          <AppIcon name="arrow" :size="17" />
+    <section v-if="identityError" class="account-prompt identity-error" role="status">
+      <strong>身份信息加载失败</strong>
+      <p>请重试后继续操作。</p>
+      <van-button size="small" :loading="identityLoading" @click="loadIdentity">重新加载</van-button>
+    </section>
+    <section v-if="!identityError && !isWorkRole && (!auth.me || !auth.phoneBound)" class="account-prompt">
+      <template v-if="!auth.loggedIn">
+        <strong>登录后开始加气</strong>
+        <p>使用微信登录，查看订单和会员码。</p>
+        <van-button block type="primary" :disabled="loginBusy" @click="onAuth">
+          微信授权登录
         </van-button>
       </template>
-      <p v-else class="hero-description hero-loading" role="status">正在读取身份信息…</p>
+      <template v-else-if="auth.me">
+        <div><strong>绑定手机号</strong><p>绑定后即可下单和使用会员码。</p></div>
+        <van-button size="small" type="primary" to="/bind">验证手机号</van-button>
+      </template>
+      <p v-else role="status">正在读取身份信息…</p>
     </section>
 
-    <section v-if="auth.me" class="identity-card">
-      <span class="identity-avatar" :class="{ 'identity-avatar--staff': auth.isStaff, 'identity-avatar--manager': auth.isStationAdmin }">
-        <AppIcon :name="auth.isMember ? 'user' : 'staff'" :size="20" />
-      </span>
-      <div class="identity-copy">
-        <span>当前身份</span>
-        <strong>{{ roleText }}</strong>
-      </div>
-      <div class="identity-extra">
-        <span>{{ auth.isMember ? '手机号' : '所属站点' }}</span>
-        <strong>{{ auth.isMember ? (auth.me.phone || '未绑定') : (auth.me.stationName || '未分配') }}</strong>
-      </div>
+    <template v-if="!identityError">
+    <section v-if="auth.isMember" class="consumer-services" aria-label="加气服务">
+      <button type="button" class="consumer-action consumer-action--primary" aria-label="扫码加气" @click="openStationEntry">
+        <span class="consumer-icon"><AppIcon name="scan" :size="28" /></span>
+        <span class="consumer-action-copy"><strong>扫码加气</strong><small>扫站点码或输入站点码下单</small></span>
+        <AppIcon name="chevron" :size="18" />
+      </button>
+      <button type="button" class="consumer-action" aria-label="会员码" @click="$router.push('/member-token')">
+        <span class="consumer-icon"><AppIcon name="user" :size="25" /></span>
+        <span class="consumer-action-copy"><strong>会员码</strong><small>向加气员出示，由工作人员下单</small></span>
+        <AppIcon name="chevron" :size="18" />
+      </button>
+      <button type="button" class="consumer-coupons" aria-label="优惠券" @click="$router.push('/coupons')">
+        <AppIcon name="ticket" :size="20" /><strong>优惠券</strong><AppIcon name="chevron" :size="16" />
+      </button>
     </section>
 
-    <div class="section-heading">
-      <h2>{{ auth.isMember || !auth.me ? '常用服务' : '工作助手' }}</h2>
-      <span>让操作更简单</span>
-    </div>
+    <RecentOrders v-if="auth.isMember && auth.phoneBound" />
+    <StaffHome v-if="auth.isStaff" />
 
-    <div v-if="auth.me" class="service-grid">
-      <button v-if="auth.isMember" class="service-tile" aria-label="扫码加气" @click="showStationEntry = true">
-        <div class="tile-top">
-          <span class="tile-icon tile-icon--green"><AppIcon name="station" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>扫码加气</strong>
-        <small>扫站点码或输码下单</small>
-      </button>
-      <button v-if="auth.isMember" class="service-tile" aria-label="会员码" @click="$router.push('/member-token')">
-        <div class="tile-top">
-          <span class="tile-icon"><AppIcon name="scan" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>会员码</strong>
-        <small>向加气员出示身份</small>
-      </button>
-      <button v-if="auth.isMember" class="service-tile" aria-label="优惠券" @click="$router.push('/coupons')">
-        <div class="tile-top">
-          <span class="tile-icon tile-icon--orange"><AppIcon name="ticket" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>优惠券</strong>
-        <small>查看可用加气优惠</small>
-      </button>
-      <button v-if="auth.isStaff" class="service-tile" aria-label="班次工作台" @click="$router.push('/staff')">
-        <div class="tile-top">
-          <span class="tile-icon tile-icon--green"><AppIcon name="clock" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>班次工作台</strong>
-        <small>查看当班与服务操作</small>
-      </button>
-      <button v-if="auth.isStationAdmin" class="service-tile" aria-label="新建采购批次" @click="$router.push('/manager/batches/new')">
-        <div class="tile-top">
-          <span class="tile-icon"><AppIcon name="plus" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>新建采购批次</strong>
-        <small>录入采购并分次补货</small>
-      </button>
-      <button class="service-tile" aria-label="我的" @click="$router.push('/mine')">
-        <div class="tile-top">
-          <span class="tile-icon tile-icon--purple"><AppIcon name="user" :size="21" /></span>
-          <span class="tile-chevron" aria-hidden="true"><AppIcon name="chevron" :size="15" /></span>
-        </div>
-        <strong>我的</strong>
-        <small>账号信息与身份管理</small>
-      </button>
-    </div>
-
-    <div v-else class="welcome-note surface">
-      <span class="welcome-icon"><AppIcon name="shield" :size="22" /></span>
-      <div>
-        <strong>一个入口，连接每次服务</strong>
-        <p>授权后查看订单、会员码和账号信息。</p>
-      </div>
-    </div>
-
-    <section class="journey-note" v-if="auth.isMember || !auth.me">
-      <div class="journey-header">
-        <span class="journey-badge"><AppIcon name="zap" :size="14" /></span>
-        <strong>加气小指南</strong>
-      </div>
-      <div class="journey-steps">
-        <span><b>1</b>绑定手机号</span>
-        <i></i>
-        <span><b>2</b>扫描站点码</span>
-        <i></i>
-        <span><b>3</b>确认并付款</span>
-      </div>
-      <small>预计气量仅供参考，以加气员确认的实际量为准。</small>
-    </section>
-
-    <section v-if="loginOptions?.mockMode && !mockPanelHidden" class="mock-login-panel" aria-label="Mock测试登录">
-      <div class="mock-login-heading">
-        <div>
-          <span class="mock-tag">DEV</span>
-          <strong>测试用户登录</strong>
-        </div>
-        <div class="mock-login-controls">
-          <span>仅 Mock 环境</span>
-          <button type="button" class="mock-toggle-btn" @click="toggleMockPanel">隐藏</button>
-        </div>
-      </div>
-      <p>三个用户相互独立，分别绑定手机号；加气员和站管仍由后台分配。</p>
-      <div class="mock-login-users">
-        <button v-for="user in loginOptions.users" :key="user.code" type="button"
-                :class="{ 'is-selected': user.code === loginOptions.selectedUser }"
-                :disabled="loginBusy" @click="onMockLogin(user.code)">
-          {{ mockUserLabel(user) }}
+    <section v-if="auth.isStationAdmin" class="manager-entry" aria-label="站点管理">
+      <div class="manager-station"><AppIcon name="station" :size="21" /><strong>{{ auth.me.stationName || '本站管理' }}</strong></div>
+      <template v-if="auth.phoneBound">
+        <button type="button" class="manager-primary" aria-label="本站采购 / 补货 / 库存" @click="$router.push('/manager')">
+          <AppIcon name="stock" :size="25" />
+          <span><strong>采购与库存</strong><small>查看采购批次、补货及可用库存</small></span>
+          <AppIcon name="chevron" :size="17" />
         </button>
-      </div>
-      <p class="mock-login-hint">{{ rememberedLabel ? `本浏览器上次选择：${rememberedLabel}。` : '' }}同时测试多人，请使用不同浏览器或独立浏览器配置文件。同一浏览器的标签页共享登录状态。</p>
+        <div class="manager-shortcuts">
+          <button type="button" @click="$router.push('/manager/batches/new')"><AppIcon name="plus" :size="21" /><strong>新建采购</strong><AppIcon name="chevron" :size="15" /></button>
+          <button type="button" @click="$router.push('/staff')"><AppIcon name="staff" :size="21" /><strong>班次管理</strong><AppIcon name="chevron" :size="15" /></button>
+        </div>
+      </template>
+      <van-button v-else block type="primary" to="/bind">验证手机号</van-button>
     </section>
-    <div v-else-if="loginOptionsError" class="mock-login-error" role="status">
-      登录方式加载失败，请确认后端已更新并启动。
-      <button type="button" :disabled="loginOptionsLoading" @click="loadLoginOptions">重试</button>
-    </div>
+    </template>
 
-    <p class="home-footer">CLEAN ENERGY · 便捷服务 · 清晰记录</p>
-    <div v-if="loginOptions?.mockMode && mockPanelHidden" class="mock-restore-wrap">
-      <button type="button" class="mock-restore-btn" @click="toggleMockPanel">显示测试登录</button>
-    </div>
     <StationEntrySheet v-model:show="showStationEntry" />
   </div>
 </template>
@@ -180,36 +79,23 @@
 <script setup>
 import AppIcon from '../components/AppIcon.vue'
 import StationEntrySheet from '../components/StationEntrySheet.vue'
-import { onMounted, computed, ref } from 'vue'
+import RecentOrders from '../components/RecentOrders.vue'
+import StaffHome from '../components/StaffHome.vue'
+import { onUnmounted, watch, computed, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
-import { goAuth, fetchLoginOptions } from '../api/request'
+import { useRouter } from 'vue-router'
+import { goAuth } from '../api/request'
 
 const auth = useAuthStore()
+const router = useRouter()
+const isWorkRole = computed(() => auth.isStaff || auth.isStationAdmin)
 const showStationEntry = ref(false)
+function openStationEntry() {
+  if (!auth.phoneBound) return router.push('/bind')
+  showStationEntry.value = true
+}
 const roleText = computed(() => ROLE_TEXT[auth.me?.role] || auth.me?.role || '')
-const loginOptions = ref(null)
-const loginOptionsError = ref(false)
-const loginOptionsLoading = ref(false)
 const loginBusy = ref(false)
-const mockPanelHidden = ref((() => { try { return localStorage.getItem('gas_mock_panel_hidden') === '1' } catch { return false } })())
-const MOCK_USER_LABELS = {
-  'test-user-1': '加气员',
-  'test-user-2': '站点管理员',
-  'test-user-3': '待定',
-  MOCK: '消费者'
-}
-function mockUserLabel(user) {
-  return MOCK_USER_LABELS[user?.code] || user?.label || ''
-}
-const rememberedLabel = computed(() => {
-  const user = loginOptions.value?.users.find(u => u.code === loginOptions.value.selectedUser)
-  return user ? mockUserLabel(user) : ''
-})
-
-function toggleMockPanel() {
-  mockPanelHidden.value = !mockPanelHidden.value
-  try { localStorage.setItem('gas_mock_panel_hidden', mockPanelHidden.value ? '1' : '0') } catch {}
-}
 
 const ROLE_TEXT = {
   MEMBER: '消费者',
@@ -218,40 +104,80 @@ const ROLE_TEXT = {
 }
 
 function onAuth() {
-  if (!loginOptions.value || loginBusy.value) return
+  if (loginBusy.value) return
   loginBusy.value = true
   goAuth('/index')
 }
 
-function onMockLogin(code) {
-  if (!loginOptions.value?.mockMode || loginBusy.value || !loginOptions.value.users.some(user => user.code === code)) return
-  // Keep all business drafts and idempotency records; only invalidate the old login.
-  auth.logout()
-  loginBusy.value = true
-  goAuth('/index', code)
+const identityError = ref(false)
+const identityLoading = ref(false)
+let identityGeneration = 0
+onUnmounted(() => { identityGeneration++ })
+async function loadIdentity() {
+  const generation = ++identityGeneration
+  identityError.value = false
+  if (!auth.loggedIn) { identityLoading.value = false; return }
+  identityLoading.value = true
+  try { await auth.loadMe() }
+  catch { if (generation === identityGeneration) identityError.value = true }
+  finally { if (generation === identityGeneration) identityLoading.value = false }
 }
-
-async function loadLoginOptions() {
-  if (loginOptionsLoading.value) return
-  loginOptionsLoading.value = true
-  loginOptionsError.value = false
-  try { loginOptions.value = await fetchLoginOptions() }
-  catch { loginOptions.value = null; loginOptionsError.value = true }
-  finally { loginOptionsLoading.value = false }
-}
-
-onMounted(async () => {
-  loadLoginOptions()
-  if (!auth.loggedIn) return
-  try {
-    await auth.loadMe()
-  } catch (e) {
-    /* 401 已由拦截器跳授权 */
+watch(() => [auth.token, !!auth.me], ([token, hasMe], [previousToken, hadMe] = []) => {
+  // A rapid A → B → A storage change can clear the profile without changing the final token.
+  if (token !== previousToken || (!hasMe && hadMe)) {
+    showStationEntry.value = false
+    loadIdentity()
   }
-})
+}, { immediate: true })
 </script>
 
 <style scoped>
+.staff-home .home-header { padding: 18px 16px; }
+.staff-home .brand { gap: 9px; }
+.staff-home .brand-mark { width: 34px; height: 34px; border-radius: 11px; background: var(--staff); box-shadow: none; }
+.staff-home .header-role { border: 0; }
+.consumer-home .home-header { padding: 18px 16px; }
+.consumer-home .brand-mark { width: 34px; height: 34px; border-radius: 11px; background: var(--brand); box-shadow: none; }
+.consumer-home .brand { gap: 9px; }
+.consumer-home .header-role { border: 0; }
+.consumer-services { display: grid; gap: 12px; padding: 0 16px; }
+.consumer-action, .consumer-coupons {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 20px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.consumer-action--primary { padding-block: 24px; background: var(--brand); border-color: var(--brand); color: #fff; }
+.consumer-icon { display: grid; place-items: center; width: 48px; height: 48px; flex-shrink: 0; border-radius: 12px; background: var(--brand-soft); color: var(--brand); }
+.consumer-action--primary .consumer-icon { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.consumer-action-copy { flex: 1; min-width: 0; }
+.consumer-action-copy strong { display: block; font-size: 18px; font-weight: 700; line-height: 1.4; }
+.consumer-action-copy small { display: block; margin-top: 5px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.consumer-action--primary small { color: rgba(255, 255, 255, 0.9); }
+.consumer-action > svg, .consumer-coupons > svg { flex-shrink: 0; }
+.consumer-action > svg:last-child { opacity: 0.65; }
+.consumer-coupons { gap: 10px; padding: 16px; }
+.consumer-coupons strong { flex: 1; font-size: 14px; font-weight: 600; }
+.consumer-coupons > svg:first-child { color: var(--amber); }
+.consumer-coupons > svg:last-child { color: var(--muted); }
+.consumer-action:active, .consumer-coupons:active { opacity: 0.85; }
+.consumer-action:focus-visible, .consumer-coupons:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: 3px; }
+.account-prompt { margin: 0 16px 12px; padding: 16px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); }
+.account-prompt strong { font-size: 15px; color: var(--ink); }
+.account-prompt p { margin: 4px 0 12px; font-size: 12px; line-height: 1.6; color: var(--muted); }
+.account-prompt .van-button { border-radius: 9px; }
+@media (max-width: 360px) {
+  .consumer-action { gap: 10px; padding-inline: 12px; }
+  .consumer-icon { width: 40px; height: 44px; }
+  .consumer-action-copy strong { font-size: 17px; }
+}
 .home-header {
   display: flex;
   align-items: center;
@@ -337,400 +263,22 @@ onMounted(async () => {
 }
 .header-role--guest .role-dot { background: #94a3b8; }
 
-.home-hero {
-  position: relative;
-  overflow: hidden;
-  margin: 0 16px;
-  padding: 22px 20px 20px;
-  border-radius: 22px;
-  color: #ffffff;
-  background: linear-gradient(135deg, #0b2d69 0%, #1656c7 58%, #2279f5 100%);
-  box-shadow: 0 14px 32px rgba(17, 74, 184, 0.28);
-}
-.home-hero--staff {
-  background: linear-gradient(135deg, #06332a 0%, #0b6453 58%, #138e74 100%);
-  box-shadow: 0 14px 32px rgba(9, 92, 74, 0.28);
-}
-.home-hero--manager {
-  background: linear-gradient(135deg, #101b36 0%, #1d3363 58%, #2b4b8e 100%);
-  box-shadow: 0 14px 32px rgba(16, 27, 54, 0.3);
-}
-.hero-glow {
-  position: absolute;
-  top: -40px;
-  right: -20px;
-  width: 170px;
-  height: 170px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.2) 0%, transparent 70%);
-  pointer-events: none;
-}
-.hero-art {
-  position: absolute;
-  top: 14px;
-  right: -26px;
-  color: #ffffff;
-  opacity: 0.11;
-  transform: rotate(-10deg);
-  pointer-events: none;
-}
-.hero-top {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.hero-eyebrow {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  color: rgba(255, 255, 255, 0.78);
-}
-.hero-station-chip {
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 600;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-.home-hero h1 {
-  position: relative;
-  font-size: 23px;
-  font-weight: 800;
-  line-height: 1.38;
-  margin: 12px 0 6px;
-  letter-spacing: -0.02em;
-}
-.hero-description {
-  position: relative;
-  color: rgba(255, 255, 255, 0.84);
-  font-size: 12px;
-  line-height: 1.65;
-}
-.hero-loading { margin-top: 14px; }
-.hero-action {
-  position: relative;
-  margin-top: 20px;
-  height: 46px;
-  border: 0;
-  border-radius: 13px;
-  background: #ffffff;
-  color: var(--brand-deep);
-  font-weight: 700;
-  box-shadow: 0 8px 20px rgba(7, 25, 62, 0.18);
-}
-.home-hero--staff .hero-action { color: var(--staff-deep); }
-.home-hero--manager .hero-action { color: var(--manager-deep); }
-.hero-action svg { margin-left: 6px; }
+.manager-home .brand-mark { background: var(--manager); box-shadow: none; width: 34px; height: 34px; border-radius: 11px; }
+.manager-entry { margin: 0 16px; }
+.manager-station { display: flex; align-items: center; gap: 9px; margin: 4px 0 16px; color: var(--manager-deep); }
+.manager-station strong { font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
+.manager-station > svg { flex-shrink: 0; }
+.manager-primary { display: flex; align-items: center; gap: 13px; width: 100%; padding: 22px 16px; border: 0; border-radius: 14px; color: white; background: var(--manager); text-align: left; cursor: pointer; }
+.manager-primary > svg { flex-shrink: 0; }
+.manager-primary > span { flex: 1; }
+.manager-primary strong { display: block; font-size: 18px; }
+.manager-primary small { display: block; margin-top: 6px; font-size: 12px; line-height: 1.5; color: #e3eafa; }
+.manager-shortcuts { margin-top: 12px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); }
+.manager-shortcuts button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 54px; padding: 12px 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--manager-deep); text-align: left; cursor: pointer; }
+.manager-shortcuts button:last-child { border-bottom: 0; }
+.manager-shortcuts strong { flex: 1; font-size: 14px; font-weight: 600; }
+.manager-shortcuts svg:last-child { color: var(--muted); }
+.manager-primary:focus-visible, .manager-shortcuts button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+.identity-error { border-color: var(--amber-border); }
 
-.identity-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin: 12px 16px 0;
-  padding: 13px 15px;
-  background: var(--surface);
-  border: 1px solid rgba(15, 31, 56, 0.06);
-  border-radius: 16px;
-  box-shadow: var(--shadow-sm);
-}
-.identity-avatar {
-  width: 38px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  color: var(--brand);
-  background: var(--brand-soft);
-  flex-shrink: 0;
-}
-.identity-avatar--staff { color: var(--staff); background: var(--staff-soft); }
-.identity-avatar--manager { color: var(--manager); background: var(--manager-soft); }
-.identity-copy, .identity-extra {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.identity-card span:not(.identity-avatar) {
-  font-size: 10px;
-  color: var(--muted);
-  font-weight: 500;
-}
-.identity-card strong {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-.identity-extra {
-  margin-left: auto;
-  text-align: right;
-}
-
-.service-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 11px;
-  padding: 0 16px;
-}
-.service-tile {
-  border: 1px solid rgba(15, 31, 56, 0.06);
-  background: var(--surface);
-  border-radius: 16px;
-  padding: 15px 14px;
-  text-align: left;
-  color: var(--ink);
-  box-shadow: var(--shadow-sm);
-  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
-}
-.service-tile:hover {
-  border-color: #c2d7f8;
-  box-shadow: var(--shadow-md);
-}
-.service-tile:active { transform: scale(0.98); }
-.tile-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.tile-icon {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  color: var(--brand);
-  background: var(--brand-soft);
-}
-.tile-icon--orange { color: var(--amber); background: var(--amber-bg); }
-.tile-icon--green { color: var(--staff); background: var(--staff-soft); }
-.tile-icon--purple { color: var(--gas-lng); background: var(--gas-lng-bg); }
-.tile-chevron { color: #b2c0d3; }
-.service-tile strong, .service-tile small { display: block; }
-.service-tile strong { font-size: 14px; font-weight: 700; color: var(--ink); }
-.service-tile small { margin-top: 4px; font-size: 11px; color: var(--muted); line-height: 1.45; }
-
-.welcome-note {
-  display: flex;
-  align-items: center;
-  gap: 13px;
-}
-.welcome-icon {
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-  background: var(--brand-soft);
-  color: var(--brand);
-  flex-shrink: 0;
-}
-.welcome-note strong { color: var(--ink); font-size: 14px; font-weight: 700; }
-.welcome-note p { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.65; }
-
-.journey-note {
-  padding: 15px 16px;
-  margin: 14px 16px 0;
-  border: 1px solid rgba(27, 110, 243, 0.12);
-  border-radius: 16px;
-  background: linear-gradient(135deg, #ffffff 0%, #f3f7ff 100%);
-  box-shadow: var(--shadow-xs);
-}
-.journey-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink);
-  font-size: 13px;
-}
-.journey-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--brand-soft);
-  color: var(--brand);
-}
-.journey-steps {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 12px 0 9px;
-}
-.journey-steps span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-.journey-steps b {
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: var(--brand);
-  color: #ffffff;
-  font-size: 10px;
-  font-weight: 700;
-}
-.journey-steps i {
-  flex: 1;
-  min-width: 6px;
-  height: 1.5px;
-  background: #cddcf3;
-}
-.journey-note small {
-  display: block;
-  font-size: 11px;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-.mock-login-panel {
-  margin: 16px 16px 0;
-  padding: 14px 15px;
-  border: 1px dashed #bfd1ea;
-  border-radius: 16px;
-  background: rgba(255, 255, 255, 0.78);
-}
-.mock-login-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  color: var(--ink);
-}
-.mock-login-heading > div {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.mock-tag {
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: #182a4c;
-  color: #ffffff;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-}
-.mock-login-heading strong { font-size: 13px; font-weight: 700; }
-.mock-login-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.mock-login-controls > span {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--muted);
-  background: #eaf0f8;
-  padding: 2px 7px;
-  border-radius: 999px;
-}
-.mock-toggle-btn {
-  border: 1px solid #d2dfef;
-  border-radius: 999px;
-  background: #ffffff;
-  color: var(--muted);
-  padding: 2px 9px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.6;
-  cursor: pointer;
-}
-.mock-toggle-btn:hover {
-  color: var(--brand-deep);
-  border-color: #9ec2fa;
-  background: #edf4ff;
-}
-.mock-login-panel p {
-  font-size: 11px;
-  line-height: 1.65;
-  color: var(--muted);
-  margin: 8px 0 10px;
-}
-.mock-login-users {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.mock-login-users button, .mock-login-error button {
-  border: 1px solid #d2dfef;
-  border-radius: 10px;
-  background: #ffffff;
-  color: var(--ink-2);
-  min-height: 42px;
-  padding: 8px 10px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-.mock-login-users button:hover, .mock-login-error button:hover {
-  background: #edf4ff;
-  border-color: #9ec2fa;
-  color: var(--brand-deep);
-}
-.mock-login-users button.is-selected {
-  background: #edf4ff;
-  border-color: var(--brand);
-  color: var(--brand-deep);
-  box-shadow: 0 2px 8px rgba(27, 110, 243, 0.14);
-}
-.mock-login-users button:disabled { opacity: 0.5; cursor: wait; }
-.mock-login-panel .mock-login-hint { font-size: 10.5px; margin: 10px 0 0; color: var(--muted-2); }
-.mock-login-error {
-  margin: 14px 16px 0;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--amber-bg);
-  border: 1px solid var(--amber-border);
-  color: #8f4e11;
-  font-size: 12px;
-  line-height: 1.7;
-}
-.mock-login-error button { margin-left: 8px; min-height: 34px; padding: 4px 12px; }
-
-.home-footer {
-  margin: 22px 0 0;
-  text-align: center;
-  color: var(--muted-2);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-}
-.mock-restore-wrap {
-  margin-top: 10px;
-  text-align: center;
-}
-.mock-restore-btn {
-  border: 1px dashed #cbd8e8;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted-2);
-  padding: 4px 12px;
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.mock-restore-btn:hover {
-  color: var(--brand-deep);
-  border-color: #9ec2fa;
-  background: #f4f8ff;
-}
 </style>

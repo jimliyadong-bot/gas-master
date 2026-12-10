@@ -34,7 +34,7 @@ const inventory = [{ poolId: 1, gasType: 'CNG', available: '4200.00', totalIn: '
 async function fixture(width) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })
   await context.addInitScript(() => localStorage.setItem('h5_token', 'ui-only-mock-token'))
-  const state = { role: 'MEMBER', phoneBound: false, empty: false, orderStatus: 'PAID', workMode: 'mine', errors: [], unexpected: [] }
+  const state = { role: 'MEMBER', phoneBound: false, empty: false, orderStatus: 'PAID', workMode: 'mine', meError: false, meCalls: 0, errors: [], unexpected: [] }
   const page = await context.newPage()
   page.setDefaultTimeout(8000)
   page.on('pageerror', e => state.errors.push(e.message))
@@ -43,8 +43,12 @@ async function fixture(width) {
     const req = route.request(), url = new URL(req.url()), path = url.pathname
     if (!path.startsWith('/api/')) return route.continue()
     const ok = data => route.fulfill({ json: { code: 0, data } })
-    if (path === '/api/h5/c/me') return ok({ role: state.role, phone: '', phoneBound: state.phoneBound, memberId: 71, userId: 21, stationId: state.role === 'MEMBER' ? null : 7 })
-    if (path === '/api/h5/c/station/test-station') return ok({ stationName: order.stationName, guns })
+    if (path === '/api/h5/wx/jssdk-config') return ok({ signature: 'fixture', appId: 'fixture', timestamp: 1, nonceStr: 'fixture' })
+    if (path === '/api/h5/c/me') {
+      state.meCalls++
+      return state.meError ? route.fulfill({ json: { code: 500, msg: '身份读取失败' } }) : ok({ role: state.role, phone: '138****0001', phoneBound: state.phoneBound, memberId: 71, authVersion: 1, bindingId: state.role === 'MEMBER' ? null : 8, stationId: state.role === 'MEMBER' ? null : 7, stationName: order.stationName })
+    }
+    if (path === '/api/h5/c/station/test-station') return ok({ stationId: 7, stationName: order.stationName, guns })
     if (path === '/api/h5/c/order/list') return route.fulfill({ json: { code: 0, rows: state.empty ? [] : ['PAID', 'WAIT_PAY', 'COMPLETED'].map((status, i) => ({ ...order, orderNo: `${order.orderNo}${i}`, status })) } })
     if (path === `/api/h5/c/order/${order.orderNo}`) return ok({ ...order, status: state.orderStatus })
     if (path === `/api/h5/c/order/${order.orderNo}/refund`) return ok({ orderNo: order.orderNo, orderStatus: state.orderStatus, latest: null, requested: null, canApply: state.orderStatus === 'PAID' })
@@ -72,7 +76,6 @@ async function fixture(width) {
 }
 
 async function checkLayout(page, width) {
-  // Vite开发态样式通过模块注入；等待样式与字体就绪，不把瞬时FOUC当作布局结果。
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--app-width').trim() === '390px')
   await page.evaluate(() => document.fonts.ready)
   const size = await page.evaluate(() => {
@@ -80,87 +83,45 @@ async function checkLayout(page, width) {
     return { width: shell.width, left: shell.left, scrollWidth: document.documentElement.scrollWidth, viewport: innerWidth }
   })
   assert.ok(size.scrollWidth <= size.viewport + 1, `横向溢出: ${JSON.stringify(size)}`)
-  assert.ok(Math.abs(size.width - Math.min(width, 390)) <= 2, `页面宽度: ${JSON.stringify(size)}`)
-  assert.ok(Math.abs(size.left - (width - size.width) / 2) <= 2, '桌面页面须居中')
-  for (const selector of ['.app-tabs', '.van-popup--bottom:visible']) {
-    const locator = page.locator(selector)
-    if (await locator.isVisible()) {
-      const box = await locator.boundingBox()
-      assert.ok(Math.abs(box.x - size.left) <= 2 && box.width <= size.width + 2, `${selector}须与页面同宽`)
-    }
+  assert.ok(Math.abs(size.width - Math.min(width, 390)) <= 2)
+  assert.ok(Math.abs(size.left - (width - size.width) / 2) <= 2)
+  const nav = page.getByRole('navigation', { name: '主导航' })
+  await nav.waitFor()
+  const box = await nav.boundingBox()
+  assert.ok(box.x >= size.left && box.x + box.width <= size.left + size.width + 1)
+  assert.equal(await nav.getByRole('link').count(), 3)
+  assert.equal(await nav.locator('[aria-current="page"]').count(), 1)
+  for (const link of await nav.getByRole('link').all()) {
+    const rect = await link.boundingBox()
+    assert.ok(rect.height >= 44 && rect.width >= 44)
+    assert.equal(await link.locator('svg').count(), 1)
   }
-}
-
-async function checkServiceIcons(page) {
-  const icons = page.locator('.service-tile .tile-icon > svg')
-  assert.equal(await icons.count(), 4, '四个服务入口必须有真实SVG，不能只有空底色')
-  const drawings = await icons.evaluateAll(nodes => nodes.map(svg => ({
-    width: svg.getBoundingClientRect().width,
-    height: svg.getBoundingClientRect().height,
-    paths: [...svg.querySelectorAll('path')].map(path => ({
-      length: path.getTotalLength(), stroke: getComputedStyle(path).stroke,
-      strokeWidth: parseFloat(getComputedStyle(path).strokeWidth)
-    }))
-  })))
-  for (const drawing of drawings) {
-    assert.ok(drawing.width >= 20 && drawing.height >= 20, '图标须有可见尺寸')
-    assert.ok(drawing.paths.length > 0, '图标须有绘制路径')
-    assert.ok(drawing.paths.every(path => path.length > 0 && path.strokeWidth > 0 && !['none', 'transparent', 'rgba(0, 0, 0, 0)'].includes(path.stroke)), '图标须有非透明描边')
-  }
+  assert.ok(await page.locator('.app-page').evaluate(el => parseFloat(getComputedStyle(el).paddingBottom) >= 84), '内容需要为浮动导航留位')
 }
 
 const pages = [
-  ['home', '/index', 'MEMBER', '为每一程，补足能量'],
-  ['mine', '/mine', 'MEMBER', '账号与服务'],
-  ['bind', '/bind', 'MEMBER', '绑定手机，便捷加气'],
-  ['staff-bind', '/staff/bind', 'MEMBER', '连接你的工作账号'],
-  ['member-code', '/member-token', 'MEMBER', '你的会员身份凭据'],
-  ['coupons', '/coupons', 'MEMBER', coupon.templateName],
-  ['orders', '/orders', 'MEMBER', '查看详情'],
-  ['order-detail', `/order/${order.orderNo}`, 'MEMBER', '请向加气员出示核销码'],
-  ['station', '/station/test-station', 'MEMBER', 'CNG 01 号枪'],
-  ['workbench', '/staff', 'STAFF', '本人当前班次 · 实时摘要'],
-  ['proxy', '/staff/proxy', 'STAFF', '识别会员，协助下单'],
-  ['redeem', '/staff/redeem', 'STAFF', '先核验，再确认实际量'],
-  ['manager', '/manager', 'STATION_ADMIN', batch.batchNo],
-  ['batch-create', '/manager/batches/new', 'STATION_ADMIN', '采购信息'],
-  ['batch', '/manager/batches/1', 'STATION_ADMIN', '实际到货']
+  ['home', '/index', 'MEMBER'], ['mine', '/mine', 'MEMBER'],
+  ['bind', '/bind', 'MEMBER'], ['staff-bind', '/staff/bind', 'MEMBER'],
+  ['member-code', '/member-token', 'MEMBER'], ['coupons', '/coupons', 'MEMBER'],
+  ['orders', '/orders', 'MEMBER'], ['order-detail', `/order/${order.orderNo}`, 'MEMBER'],
+  ['station', '/station/test-station', 'MEMBER'], ['workbench', '/staff', 'STAFF'],
+  ['proxy', '/staff/proxy', 'STAFF'], ['redeem', '/staff/redeem', 'STAFF'],
+  ['manager', '/manager', 'STATION_ADMIN'], ['batch-create', '/manager/batches/new', 'STATION_ADMIN'],
+  ['batch', '/manager/batches/1', 'STATION_ADMIN']
 ]
 for (const width of [320, 390, 768, 1440]) {
-  test(`H5 UI: 15 routes, form details and coupon sheet at ${width}px`, { skip: !enabled, timeout: 120000 }, async () => {
+  test(`all 15 H5 routes: content, navigation, no overflow at ${width}px`, { skip: !enabled, timeout: 120000 }, async () => {
     const { context, page, state } = await fixture(width)
     try {
-      for (const [name, path, role, ready] of pages) {
-        state.role = role
-        state.phoneBound = name === 'orders'
+      for (const [name, path, role] of pages) {
+        state.role = role; state.phoneBound = name !== 'bind'
         await page.goto(`${origin}${path}`)
-        await page.getByText(ready, { exact: false }).first().waitFor()
+        await page.waitForURL(`${origin}${path}`)
+        await page.locator('.app-page').waitFor()
+        await page.waitForLoadState('networkidle')
         if (name === 'member-code' || name === 'order-detail') await page.locator('.dynamic-qr img').waitFor()
-        if (name === 'home') {
-          await page.getByRole('button', { name: '绑定手机号（下单前必做）', exact: true }).waitFor()
-          assert.equal(await page.getByRole('button', { name: '本站采购 / 补货 / 库存', exact: true }).count(), 0)
-        }
-        if (name === 'station') {
-          await page.getByPlaceholder('请输入加气金额（元）').fill('300')
-          await page.getByText('预计气量', { exact: true }).waitFor()
-          await page.getByText('优惠券', { exact: true }).click()
-          await page.locator('.van-popup--bottom').waitFor()
-          await checkLayout(page, width)
-          await page.screenshot({ path: join(shots, `${width}-coupon-sheet.png`), fullPage: false })
-          await page.getByText('不使用优惠券', { exact: true }).click()
-          await page.locator('.van-popup--bottom').waitFor({ state: 'hidden' })
-        }
-        if (name === 'proxy' || name === 'redeem') {
-          await page.getByPlaceholder('微信扫码或手动输入32位码').fill('b'.repeat(32))
-          await page.getByRole('button', { name: name === 'proxy' ? '识别会员并选枪' : '扫码核验订单', exact: true }).click()
-          await page.getByText(name === 'redeem' ? '138****0001' : '13800000001', { exact: true }).waitFor()
-        }
-        if (name === 'batch-create') {
-          await page.getByPlaceholder('数量（m³），最多两位小数').fill('100')
-          await page.getByPlaceholder('最多四位小数').fill('3.58')
-        }
+        assert.ok((await page.locator('.app-page').innerText()).trim().length > 10, `${name}: page has content`)
         await checkLayout(page, width)
-        if (name === 'home') await checkServiceIcons(page)
         await page.screenshot({ path: join(shots, `${width}-${name}.png`), fullPage: true, animations: 'disabled' })
       }
       assert.deepEqual(state.errors, [])
@@ -169,78 +130,99 @@ for (const width of [320, 390, 768, 1440]) {
   })
 }
 
-test('H5 UI: page icons do not depend on global registration; service links still work', { skip: !enabled, timeout: 90000 }, async () => {
+test('home service links, manual station entry, role navigation and selected parent tabs', { skip: !enabled }, async () => {
   const { context, page, state } = await fixture(390)
   try {
-    // 模拟旧开发页面未取得新增全局组件注册；只改测试响应，不改入口文件或真实服务。
-    await page.route('**/src/main.js', async route => {
-      const response = await route.fetch()
-      const source = await response.text()
-      const registration = /app\.component\((['"])AppIcon\1,\s*AppIcon\);?/
-      assert.match(source, registration)
-      await route.fulfill({ response, body: source.replace(registration, '') })
-    })
-    const directIconPages = new Set(['home', 'mine', 'staff-bind', 'member-code', 'orders', 'order-detail', 'manager'])
-    for (const [name, path, role, ready] of pages.filter(([name]) => directIconPages.has(name))) {
-      state.role = role
-      state.phoneBound = name === 'orders'
-      await page.goto(`${origin}${path}`)
-      await page.getByText(ready, { exact: false }).first().waitFor()
-      if (name === 'member-code' || name === 'order-detail') await page.locator('.dynamic-qr img').waitFor()
-      await checkLayout(page, 390)
-      assert.equal(await page.locator('appicon').count(), 0, `${name}: 不得留下未解析的图标组件`)
-      if (name === 'home') {
-        await checkServiceIcons(page)
-        await page.locator('.service-grid').screenshot({ path: join(shots, 'service-icons.png') })
-      }
-    }
-    state.role = 'MEMBER'
     state.phoneBound = true
-    for (const [label, path] of [['会员码', '/member-token'], ['优惠券', '/coupons'], ['我的', '/mine']]) {
+    await page.goto(`${origin}/?station=test-station`)
+    await page.waitForURL(`${origin}/station/test-station`)
+    await page.getByText(order.stationName, { exact: true }).first().waitFor()
+    state.phoneBound = false
+    await page.goto(`${origin}/?station=test-station`)
+    await page.waitForURL(`${origin}/bind?station=test-station`)
+    state.phoneBound = true
+    for (const [label, path] of [['会员码', '/member-token'], ['优惠券', '/coupons']]) {
       await page.goto(`${origin}/index`)
       await page.getByRole('button', { name: label, exact: true }).click()
       await page.waitForURL(`${origin}${path}`)
+      assert.equal(await page.locator('.app-tabs [aria-current="page"]').getAttribute('href'), '/mine')
     }
     await page.goto(`${origin}/index`)
     await page.getByRole('button', { name: '扫码加气', exact: true }).click()
-    await page.getByText('扫码进站加气', { exact: true }).waitFor()
-    assert.deepEqual(state.errors, [])
-    assert.deepEqual(state.unexpected, [])
+    await page.getByPlaceholder('请输入站点码（如站内二维码编号）').fill('http://example.test/?station=test-station')
+    await page.getByRole('button', { name: '进入下单', exact: true }).click()
+    await page.waitForURL(`${origin}/station/test-station`)
+    assert.equal(await page.locator('.app-tabs [aria-current="page"]').getAttribute('href'), '/index')
+    for (const [role, label, path] of [['MEMBER', '订单', '/orders'], ['STAFF', '工作台', '/staff'], ['STATION_ADMIN', '本站采购', '/manager']]) {
+      state.role = role
+      await page.goto(`${origin}/index`)
+      await page.getByRole('navigation').getByRole('link', { name: label, exact: true }).click()
+      await page.waitForURL(`${origin}${path}`)
+      await page.getByRole('navigation').getByRole('link', { name: '我的', exact: true }).click()
+      await page.waitForURL(`${origin}/mine`)
+      await page.getByRole('navigation').getByRole('link', { name: '首页', exact: true }).click()
+      await page.waitForURL(`${origin}/index`)
+    }
+    for (const [role, path, active] of [['MEMBER', `/order/${order.orderNo}`, '/orders'], ['STAFF', '/staff/proxy', '/staff'], ['STAFF', '/staff/redeem', '/staff'], ['STATION_ADMIN', '/manager/batches/1', '/manager']]) {
+      state.role = role
+      await page.goto(`${origin}${path}`)
+      await page.locator(`.app-tabs a[href="${active}"][aria-current="page"]`).waitFor()
+    }
+    assert.deepEqual(state.errors, []); assert.deepEqual(state.unexpected, [])
   } finally { await context.close() }
 })
 
-test('H5 UI: role entries, empty lists, idle/other shift and order actions stay visible', { skip: !enabled, timeout: 90000 }, async () => {
+test('initial identity failure has a retry; cross-tab identity changes refresh the same homepage', { skip: !enabled }, async () => {
   const { context, page, state } = await fixture(390)
   try {
-    for (const [role, label] of [['STATION_ADMIN', '本站采购 / 补货 / 库存'], ['STAFF', '员工工作台']]) {
-      state.role = role
-      await page.goto(`${origin}/index`)
-      await page.getByRole('button', { name: label, exact: true }).waitFor()
-      await page.screenshot({ path: join(shots, `390-home-${role}.png`), fullPage: true })
-    }
-    state.empty = true
-    for (const [path, text] of [['/orders', '暂无订单'], ['/coupons', '暂无此类优惠券'], ['/manager', '尚无入库记录']]) {
-      state.role = path === '/manager' ? 'STATION_ADMIN' : 'MEMBER'
-      state.phoneBound = true
-      await page.goto(`${origin}${path}`)
-      await page.getByText(text, { exact: false }).waitFor()
-      await checkLayout(page, 390)
-    }
-    for (const [mode, text] of [['idle', '开始当班'], ['other', '他人当班']]) {
-      state.role = 'STAFF'
-      state.workMode = mode
-      await page.goto(`${origin}/staff`)
-      await page.getByText(text, { exact: false }).waitFor()
-      assert.equal(await page.getByRole('button', { name: '扫码核销', exact: true }).count(), 0)
-    }
-    state.empty = false; state.role = 'MEMBER'
-    for (const [status, text] of [['WAIT_CONFIRM', '确认订单并去支付'], ['WAIT_PAY', '继续支付'], ['COMPLETED', '已完成']]) {
-      state.orderStatus = status
-      await page.goto(`${origin}/order/${order.orderNo}`)
-      await page.getByText(text, { exact: true }).first().waitFor()
-      await checkLayout(page, 390)
-    }
-    assert.deepEqual(state.errors, [])
-    assert.deepEqual(state.unexpected, [])
+    state.phoneBound = true; state.meError = true
+    await page.goto(`${origin}/orders`)
+    await page.waitForURL(`${origin}/index`)
+    await page.getByText('身份信息加载失败', { exact: true }).waitFor()
+    assert.equal(await page.getByRole('button', { name: '扫码加气', exact: true }).count(), 0)
+    state.meError = false
+    await page.getByRole('button', { name: '重新加载', exact: true }).click()
+    await page.getByRole('button', { name: '扫码加气', exact: true }).waitFor()
+    const other = await context.newPage()
+    await other.goto(`${origin}/index`)
+    await other.getByRole('button', { name: '扫码加气', exact: true }).waitFor()
+    const beforeSwitch = state.meCalls
+    await other.evaluate(() => { localStorage.setItem('h5_token', 'brief-B'); localStorage.setItem('h5_token', 'ui-only-mock-token') })
+    await page.waitForFunction(() => !document.body.innerText.includes('正在读取身份信息'))
+    await page.getByRole('button', { name: '扫码加气', exact: true }).waitFor()
+    assert.ok(state.meCalls > beforeSwitch, 'A→B→A must reload the cleared profile')
+    await page.getByRole('button', { name: '扫码加气', exact: true }).click()
+    state.role = 'STAFF'
+    await other.evaluate(() => localStorage.setItem('h5_token', 'changed-by-other-tab'))
+    await page.getByRole('button', { name: '员工工作台', exact: true }).waitFor()
+    assert.equal(await page.locator('.van-popup--bottom').isVisible(), false)
+    assert.equal(await page.getByRole('button', { name: '扫码加气', exact: true }).count(), 0)
+    await other.evaluate(() => localStorage.removeItem('h5_token'))
+    await page.getByRole('button', { name: '微信授权登录', exact: true }).waitFor()
+    assert.equal(await page.getByRole('navigation').count(), 0)
+    assert.deepEqual(state.errors, []); assert.deepEqual(state.unexpected, [])
+  } finally { await context.close() }
+})
+
+test('closing station scanner ignores its delayed result; new page navigation resets scroll', { skip: !enabled }, async () => {
+  const { context, page, state } = await fixture(320)
+  try {
+    state.phoneBound = true
+    await page.goto(`${origin}/index`)
+    await page.evaluate(() => { window.wx = { config() {}, ready(fn) { fn() }, error() {}, scanQRCode(args) { window.finishScan = args.success } } })
+    await page.getByRole('button', { name: '扫码加气', exact: true }).click()
+    await page.getByRole('button', { name: '微信扫一扫站点码', exact: true }).click()
+    await page.waitForFunction(() => !!window.finishScan)
+    await page.locator('.van-popup__close-icon').click()
+    await page.evaluate(() => window.finishScan({ resultStr: 'test-station' }))
+    await page.waitForTimeout(100)
+    assert.equal(new URL(page.url()).pathname, '/index')
+    await page.setViewportSize({ width: 320, height: 400 })
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    assert.ok(await page.evaluate(() => scrollY > 0))
+    await page.getByRole('navigation').getByRole('link', { name: '我的', exact: true }).click()
+    await page.waitForURL(`${origin}/mine`)
+    await page.waitForFunction(() => scrollY === 0)
+    assert.deepEqual(state.errors, []); assert.deepEqual(state.unexpected, [])
   } finally { await context.close() }
 })

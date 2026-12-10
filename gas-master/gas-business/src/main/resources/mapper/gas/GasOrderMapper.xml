@@ -187,13 +187,45 @@ PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
 
 	<select id="selectShiftSummary" resultType="java.util.Map">
 		select count(1) as order_count, ifnull(sum(actual_volume), 0) as volume, ifnull(sum(pay_amount), 0) as pay_amount
-		from gas_order
-		where completed_shift_id = #{shiftId} and status = 'COMPLETED'
+		from gas_order o
+		where completed_shift_id = #{shiftId} and completed_at is not null and <include refid="verifiedPaymentExists"/>
 	</select>
 
     <update id="completeH5Order">
         update gas_order set status='COMPLETED',actual_volume=#{actualVolume},completed_shift_id=#{shiftId},
             redeem_staff_id=null,redeem_h5_member_id=#{memberId},redeem_h5_name=#{staffName},completed_at=sysdate(),update_time=sysdate()
         where order_id=#{orderId} and status='PAID'
+    </update>
+    <select id="isRehearsalDatabase" resultType="boolean" useCache="false">
+        select binary database() = binary 'gas_rehearsal'
+    </select>
+
+    <!-- Correlate a receipt to the order's merchant and original payable amount.
+         EXISTS keeps duplicate channel notifications from multiplying report rows. -->
+    <sql id="verifiedReceiptMatch">
+        t.order_id=o.order_id and t.status='SUCCESS' and t.gateway_mode_snapshot='REAL'
+        and t.merchant_id=o.merchant_id and t.amount=o.pay_amount and t.currency_snapshot='CNY'
+        and trim(t.merchant_no_snapshot) != '' and trim(t.merchant_channel_snapshot) != ''
+    </sql>
+    <sql id="verifiedPaymentExists">
+        exists (select 1 from gas_pay_txn t where <include refid="com.gas.gas.mapper.GasOrderMapper.verifiedReceiptMatch"/>)
+    </sql>
+    <select id="hasVerifiedPayment" resultType="boolean" useCache="false">
+        select exists (select 1 from gas_order o where o.order_id=#{orderId}
+                       and <include refid="verifiedPaymentExists"/>)
+    </select>
+
+    <update id="confirmRehearsal">
+        update gas_order set status='DRILL_READY', pay_amount=0, expire_at=null, update_time=sysdate()
+        where order_id=#{orderId} and binary database()=binary 'gas_rehearsal' and order_no like 'TR%'
+          and status='WAIT_PAY' and paid_at is null and coupon_id is null and (expire_at is null or expire_at &gt; sysdate())
+          and not exists (select 1 from gas_pay_txn where order_id=#{orderId})
+    </update>
+
+    <update id="completeRehearsal">
+        update gas_order set status='DRILL_DONE', actual_volume=0, completed_shift_id=#{shiftId},
+            redeem_h5_member_id=#{memberId}, redeem_h5_name=#{staffName}, update_time=sysdate()
+        where order_id=#{orderId} and binary database()=binary 'gas_rehearsal' and order_no like 'TR%'
+          and status='DRILL_READY' and paid_at is null
     </update>
 </mapper>

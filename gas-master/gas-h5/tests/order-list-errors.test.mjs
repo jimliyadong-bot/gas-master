@@ -27,8 +27,9 @@ async function fixture(t, overrides = {}) {
     if (!url.pathname.startsWith('/api/')) return route.continue()
     if (url.pathname === '/api/h5/c/me') {
       state.meCalls++
-      return route.fulfill({ json: state.meFail ? { code: 500, msg: '身份读取失败' } : { code: 0, data: { memberId: 1, role: state.role, phoneBound: state.bound } } })
+      return route.fulfill({ json: state.meFail && state.meCalls > (state.meFailAfter || 0) ? { code: 500, msg: '身份读取失败' } : { code: 0, data: { memberId: 1, role: state.role, phoneBound: state.bound } } })
     }
+    if (url.pathname === '/api/h5/s/workbench') return route.fulfill({ json: { code: 0, data: { myShift: false, activeShift: null } } })
     if (url.pathname === '/api/h5/c/order/list') {
       state.pages.push(Number(url.searchParams.get('page')))
       return state.reply(route)
@@ -46,15 +47,14 @@ const stable = page => page.waitForTimeout(400) // Old bug issues requests every
 const failure = route => route.fulfill({ json: { code: 500, msg: '请先绑定手机号' } })
 const retry = page => page.getByRole('button', { name: '订单加载失败，点击重试', exact: true })
 
-test('unbound consumer sees bind action without any order requests', async t => {
+test('unbound consumer is routed to binding without any order requests', async t => {
   const { page, state } = await fixture(t, { bound: false })
   await page.goto(`${origin}/orders`)
-  await page.getByRole('button', { name: '去绑定手机号' }).waitFor()
+  await page.waitForURL(`${origin}/bind`)
+  await page.getByPlaceholder('请输入 11 位手机号').waitFor()
   await stable(page)
   assert.deepEqual(state.pages, [])
-  assert.equal(state.meCalls, 1)
-  await page.getByRole('button', { name: '去绑定手机号' }).click()
-  await page.waitForURL(`${origin}/bind`)
+  assert.equal(state.meCalls, 2) // Orders guard, then binding guard.
   state.bound = true
   await page.goto(`${origin}/orders`)
   await page.locator('.order-card').waitFor()
@@ -64,22 +64,24 @@ test('unbound consumer sees bind action without any order requests', async t => 
 test('staff cannot trigger the consumer order API', async t => {
   const { page, state } = await fixture(t, { role: 'STAFF' })
   await page.goto(`${origin}/orders`)
-  await page.getByText('我的订单仅供消费者查看').waitFor()
+  await page.waitForURL(`${origin}/index`)
+  await page.getByRole('button', { name: '员工工作台', exact: true }).waitFor()
   await stable(page)
   assert.deepEqual(state.pages, [])
 })
 
 test('identity failure stops and only explicit retry resumes', async t => {
-  const { page, state } = await fixture(t, { meFail: true })
+  // Allow the router identity check, then fail the page's own access check.
+  const { page, state } = await fixture(t, { meFail: true, meFailAfter: 1 })
   await page.goto(`${origin}/orders`)
   await page.getByText('身份信息加载失败，请重试').waitFor()
   await stable(page)
-  assert.equal(state.meCalls, 1)
+  assert.equal(state.meCalls, 2)
   assert.deepEqual(state.pages, [])
   state.meFail = false
   await page.getByRole('button', { name: '重试', exact: true }).click()
   await page.locator('.order-card').waitFor()
-  assert.equal(state.meCalls, 2)
+  assert.equal(state.meCalls, 3)
   assert.deepEqual(state.pages, [1])
 })
 

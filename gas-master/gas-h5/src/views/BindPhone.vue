@@ -1,8 +1,8 @@
 <template>
   <div class="app-page">
     <van-nav-bar title="绑定手机号" left-arrow @click-left="$router.back()" />
-    <PageIntro icon="phone" eyebrow="ACCOUNT SECURITY" title="绑定手机，便捷加气" description="用于下单与会员身份识别，请填写本人手机号。" />
-    <div class="steps-strip"><b>01 验证手机号</b><i></i><span>02 开始使用</span></div>
+    <p class="bind-intro">验证本人手机号，用于下单与会员身份识别。</p>
+    <van-notice-bar v-if="fatal" :text="fatal" wrapable />
     <van-form @submit="onSubmit">
       <van-cell-group inset>
         <van-field
@@ -12,6 +12,7 @@
           placeholder="请输入 11 位手机号"
           type="digit"
           maxlength="11"
+          :readonly="sending || submitting"
           :rules="[
             { required: true, message: '请输入手机号' },
             { pattern: /^1[3-9]\d{9}$/, message: '手机号格式不正确' }
@@ -24,17 +25,18 @@
           placeholder="6 位验证码"
           type="digit"
           maxlength="6"
-          :rules="[{ required: true, message: '请输入验证码' }]"
+          :readonly="submitting"
+          :rules="[{ required: true, message: '请输入验证码' }, { pattern: /^\d{6}$/, message: '请输入 6 位验证码' }]"
         >
           <template #button>
-            <van-button size="small" type="primary" plain class="code-btn" :disabled="countdown > 0" :loading="sending" @click="onSend">
+            <van-button size="small" type="primary" plain class="code-btn" native-type="button" :disabled="countdown > 0 || submitting || !!fatal" :loading="sending" @click="onSend">
               {{ countdown > 0 ? `${countdown}s 后重发` : '获取验证码' }}
             </van-button>
           </template>
         </van-field>
       </van-cell-group>
       <div class="submit">
-        <van-button round block type="primary" native-type="submit" :loading="submitting">绑定</van-button>
+        <van-button round block type="primary" native-type="submit" :disabled="sending || !!fatal" :loading="submitting">验证并绑定</van-button>
       </div>
     </van-form>
     <div class="security-note">
@@ -48,11 +50,13 @@
 import AppIcon from '../components/AppIcon.vue'
 import { ref, onUnmounted } from 'vue'
 import { showToast } from 'vant'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { sendCode, bindPhone } from '../api/h5'
 import { useAuthStore } from '../stores/auth'
+import { createStationIdentity } from '../utils/station-identity'
 
 const router = useRouter()
+const route = useRoute()
 const auth = useAuthStore()
 const phone = ref('')
 const code = ref('')
@@ -60,15 +64,25 @@ const sending = ref(false)
 const submitting = ref(false)
 const countdown = ref(0)
 let timer = null
+let live = true
+const fatal = ref('')
+let identity
+try { identity = createStationIdentity(localStorage, error => { fatal.value = error.message }) }
+catch { fatal.value = '登录身份不可用，请重新授权' }
+const storageChanged = event => identity?.storageChanged(event)
+window.addEventListener('storage', storageChanged)
 
 async function onSend() {
+  if (!live || sending.value || submitting.value || countdown.value > 0 || fatal.value) return
   if (!/^1[3-9]\d{9}$/.test(phone.value)) {
     showToast('请输入正确的手机号')
     return
   }
   sending.value = true
   try {
-    await sendCode(phone.value)
+    await sendCode(phone.value, identity)
+    if (!live) return
+    identity.assertCurrent()
     showToast('验证码已发送')
     countdown.value = 60
     timer = setInterval(() => {
@@ -83,12 +97,21 @@ async function onSend() {
 }
 
 async function onSubmit() {
+  if (!live || submitting.value || sending.value || fatal.value || !/^1[3-9]\d{9}$/.test(phone.value) || !/^\d{6}$/.test(code.value)) return
   submitting.value = true
   try {
-    const res = await bindPhone(phone.value, code.value)
-    if (res.token) auth.setToken(res.token)
+    const res = await bindPhone(phone.value, code.value, identity)
+    if (!live) return
+    identity.assertCurrent()
+    if (typeof res.token !== 'string' || !res.token.trim()) {
+      showToast('无法确认绑定结果，请重新授权查看')
+      return
+    }
+    auth.setToken(res.token)
     showToast('绑定成功')
-    router.replace('/mine')
+    const stationCode = route.query.station
+    router.replace(typeof stationCode === 'string' && stationCode.trim()
+      ? { name: 'station', params: { code: stationCode } } : '/mine')
   } catch (e) {
     /* 错误提示由拦截器统一处理 */
   } finally {
@@ -97,12 +120,17 @@ async function onSubmit() {
 }
 
 onUnmounted(() => {
+  live = false
+  window.removeEventListener('storage', storageChanged)
   if (timer) clearInterval(timer)
 })
 </script>
 
 <style scoped>
-.submit { padding-top: 20px; }
+.bind-intro { margin: 18px 20px 12px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+.submit { padding-top: 14px; }
+.app-page :deep(.van-field__label) { width: 56px; }
+.app-page :deep(.van-cell) { padding: 14px; }
 .code-btn { min-width: 96px; font-weight: 600; }
 .security-note {
   display: flex;

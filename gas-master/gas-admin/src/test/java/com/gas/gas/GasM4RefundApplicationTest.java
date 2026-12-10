@@ -33,7 +33,7 @@ class GasM4RefundApplicationTest {
     final GasRedeemVerificationMapper verifications=mock(GasRedeemVerificationMapper.class);
     final GasDynamicTokenMapper tokens=mock(GasDynamicTokenMapper.class);
     final RefundInventoryCoordinator inventory=mock(RefundInventoryCoordinator.class);
-    final MockPayGateway gateway=mock(MockPayGateway.class);
+    final FixtureGateway gateway=mock(FixtureGateway.class);
     final PayGatewayRouter router=new PayGatewayRouter();
     final RefundApplicationService service=new RefundApplicationService(gate,members,orders,payments,merchants,router,refunds,logs,verifications,tokens,inventory);
     final H5User user=H5User.member("test-openid",30L,true);
@@ -43,16 +43,17 @@ class GasM4RefundApplicationTest {
     final GasBuyerMerchant merchant=new GasBuyerMerchant();
     @BeforeEach void setup(){
         TransactionSynchronizationManager.setActualTransactionActive(true);TransactionSynchronizationManager.setCurrentTransactionIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-        ReflectionTestUtils.setField(router,"mockMode",true);ReflectionTestUtils.setField(router,"mockPayGateway",gateway);
+        ReflectionTestUtils.setField(service,"identities",mock(com.gas.gas.identity.H5IdentitySessions.class));
+        ReflectionTestUtils.setField(router,"lakalaPayGateway",gateway);
         member.setMemberId(30L);member.setStatus("0");member.setPhone("test-bound");when(members.selectMemberById(30L)).thenReturn(member);
         order.setOrderId(1L);order.setOrderNo("ORDER-1");order.setMemberId(30L);order.setBuyerId(10L);order.setStationId(20L);order.setMerchantId(3L);order.setPayAmount(new BigDecimal("88.00"));order.setRefundedAmount(BigDecimal.ZERO);order.setStatus("PAID");when(orders.selectOrderByNoForUpdate("ORDER-1")).thenReturn(order);
         merchant.setMerchantId(3L);merchant.setBuyerId(10L);merchant.setMerchantNo("M-3");merchant.setChannel("LAKALA");merchant.setStatus("0");when(merchants.selectMerchantById(3L)).thenReturn(merchant);
-        payment.setOrderId(1L);payment.setMerchantId(3L);payment.setOutTradeNo("PAY-1");payment.setChannelTradeNo("CH-1");payment.setAmount(new BigDecimal("88.00"));PaymentRouteSnapshot.capture(payment,merchant,"MOCK");payment.setTxnId(2L);payment.setStatus("SUCCESS");when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment));
+        payment.setOrderId(1L);payment.setMerchantId(3L);payment.setOutTradeNo("PAY-1");payment.setChannelTradeNo("CH-1");payment.setAmount(new BigDecimal("88.00"));PaymentRouteSnapshot.capture(payment,merchant,"REAL");payment.setTxnId(2L);payment.setStatus("SUCCESS");when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment));
         when(refunds.lockOrderHistory(1L)).thenReturn(List.of());when(refunds.insertIntent(any())).thenAnswer(call->{GasRefund row=call.getArgument(0);row.setRefundId(9L);return 1;});when(orders.beginRefund(1L)).thenReturn(1);when(logs.insertLog(any())).thenReturn(1);
     }
     @AfterEach void clear(){try{verifyNoInteractions(gateway);}finally{TransactionSynchronizationManager.clear();}}
     RefundApplicationService.Receipt apply(){return service.applyCustomer(user,"ORDER-1",key,"退款");}
-    GasRefund previous(){var r=GasRefund.intent(PaymentRouteSnapshot.refundRequest(payment,merchant,"MOCK","RF-OLD","退款"),key,"CUSTOMER",30,30,10,20,"member:30");r.setRefundId(8L);return r;}
+    GasRefund previous(){var r=GasRefund.intent(PaymentRouteSnapshot.refundRequest(payment,merchant,"REAL","RF-OLD","退款"),key,"CUSTOMER",30,30,10,20,"member:30");r.setRefundId(8L);return r;}
     @Test void createsIntentStatusLogAuthorizationRevocationAndInventoryHold(){var receipt=apply();assertEquals("PROCESSING",receipt.status());assertEquals("REFUNDING",receipt.orderStatus());assertEquals(new BigDecimal("88.00"),receipt.amount());assertFalse(receipt.reviewRequired());assertTrue(receipt.refundNo().matches("RF[0-9a-f]{32}"));var sequence=inOrder(refunds,orders,logs,verifications,tokens,inventory);sequence.verify(refunds).insertIntent(any());sequence.verify(orders).beginRefund(1L);sequence.verify(logs).insertLog(argThat(l->"REFUND_REQUEST".equals(l.getAction()) && "MEMBER".equals(l.getOperatorType())));sequence.verify(verifications).invalidateOrder(1L);sequence.verify(tokens).invalidateUnused("REDEEM",1L);sequence.verify(inventory).hold(1L,2L);verify(merchants).selectMerchantById(3L);verify(merchants,never()).selectMerchantByBuyerId(any());}
     @Test void originalActualPaymentAndActorAreServerDerived(){apply();verify(refunds).insertIntent(argThat(r->r.getActorId()==30L && r.getMemberId()==30L && r.getTxnId()==2L && r.getMerchantId()==3L && "CUSTOMER".equals(r.getSource()) && "member:30".equals(r.getOperator()) && r.getPaidAmount().compareTo(new BigDecimal("88.00"))==0 && r.toRequest().refundAmountFen()==8800));}
     @Test void committedIntentReplaysBeforeCheckingPaidStateWithoutRepeatingEffects(){var r=previous();order.setStatus("REFUNDING");when(refunds.lockRequest("CUSTOMER",30L,key)).thenReturn(r);assertEquals("RF-OLD",apply().refundNo());verify(refunds,never()).lockOrderHistory(anyLong());verify(refunds,never()).insertIntent(any());verifyNoInteractions(payments,merchants,logs,verifications,tokens,inventory);}
@@ -72,7 +73,7 @@ class GasM4RefundApplicationTest {
     @Test void multipleSuccessFactsCannotBeRefundedAutomatically(){when(payments.selectTxnsByOrderId(1L)).thenReturn(List.of(payment,payment));assertThrows(ServiceException.class,this::apply);verify(refunds,never()).insertIntent(any());}
     @Test void historicalPaymentWithoutRouteEvidenceIsNotGuessed(){payment.setMerchantNoSnapshot(null);assertThrows(ServiceException.class,this::apply);verify(refunds,never()).insertIntent(any());}
     @Test void changedMerchantCannotRedirectOriginalRefund(){merchant.setMerchantNo("CHANGED");assertThrows(ServiceException.class,this::apply);verify(refunds,never()).insertIntent(any());}
-    @Test void changedGatewayModeCannotTurnMockPaymentIntoRealRefund(){ReflectionTestUtils.setField(router,"mockMode",false);assertThrows(ServiceException.class,this::apply);verify(refunds,never()).insertIntent(any());}
+    @Test void changedGatewayModeCannotTurnMockPaymentIntoRealRefund(){payment.setGatewayModeSnapshot("HISTORICAL");assertThrows(ServiceException.class,this::apply);verify(refunds,never()).insertIntent(any());}
     @Test void insertFailureStopsBeforeOrderTransition(){doReturn(0).when(refunds).insertIntent(any());assertThrows(ServiceException.class,this::apply);verify(orders,never()).beginRefund(any());verifyNoInteractions(logs,inventory);}
     @Test void missingGeneratedKeyIsNotAcceptedAsSavedIntent(){doReturn(1).when(refunds).insertIntent(any());assertThrows(ServiceException.class,this::apply);verify(orders,never()).beginRefund(any());}
     @Test void orderTransitionFailureDoesNotInvalidateCredentials(){when(orders.beginRefund(1L)).thenReturn(0);assertThrows(ServiceException.class,this::apply);verifyNoInteractions(logs,verifications,tokens,inventory);}

@@ -37,7 +37,7 @@ public class StaffWorkspaceService {
     public Page<Pending> pending(H5User user, String status, int page) {
         shifts.requireWorkUser(user, false);
         int offset = offset(page);
-        if (status == null || !Set.of("ALL", "WAIT_CONFIRM", "WAIT_PAY", "PAID", "REFUNDING").contains(status))
+        if (status == null || !Set.of("ALL", "WAIT_CONFIRM", "WAIT_PAY", "PAID", "DRILL_READY", "REFUNDING").contains(status))
             throw new ServiceException("待办状态不支持");
         GasShift active = shifts.selectActiveByStation(user.getStationId());
         if (active == null || !active.isActive() || !user.owns(active)

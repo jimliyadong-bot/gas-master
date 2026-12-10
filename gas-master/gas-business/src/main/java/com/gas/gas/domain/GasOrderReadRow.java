@@ -9,7 +9,7 @@ import com.gas.common.annotation.Excel;
 public class GasOrderReadRow {
     @JsonFormat(shape=JsonFormat.Shape.STRING) public Long orderId;
     @Excel(name="订单号") public String orderNo;
-    @Excel(name="订单状态",readConverterExp="WAIT_CONFIRM=待司机确认,WAIT_PAY=待付款,PAID=已付款待核销,COMPLETED=已核销完成,CLOSED=已关闭,REFUNDING=退款处理中,REFUNDED=已退款") public String status;
+    @Excel(name="订单状态",readConverterExp="WAIT_CONFIRM=待司机确认,WAIT_PAY=待付款,DRILL_READY=演练待核销,DRILL_DONE=演练已完成,PAID=已付款待核销,COMPLETED=已核销完成,CLOSED=已关闭,REFUNDING=退款处理中,REFUNDED=已退款") public String status;
     @Excel(name="来源",readConverterExp="SELF=自主下单,PROXY=员工代下单") public String source;
     @JsonFormat(shape=JsonFormat.Shape.STRING) public Long buyerId;
     @Excel(name="采购商") public String buyerName;

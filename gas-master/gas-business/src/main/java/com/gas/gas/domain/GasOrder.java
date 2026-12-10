@@ -15,6 +15,19 @@ import com.gas.common.core.domain.BaseEntity;
  */
 public class GasOrder extends BaseEntity
 {
+    public static final String DRILL_READY = "DRILL_READY";
+    public static final String DRILL_DONE = "DRILL_DONE";
+
+    public boolean isRehearsal()
+    {
+        return orderNo != null && orderNo.startsWith("TR");
+    }
+
+    public boolean canPresentRedeemCode()
+    {
+        return isRehearsal() ? DRILL_READY.equals(status) : STATUS_PAID.equals(status);
+    }
+
     private static final long serialVersionUID = 1L;
 
     /** 状态：代下单待司机确认 */

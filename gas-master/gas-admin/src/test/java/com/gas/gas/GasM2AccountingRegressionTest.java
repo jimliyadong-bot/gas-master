@@ -47,7 +47,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
         "spring.quartz.auto-startup=false", "spring.quartz.job-store-type=memory",
         "spring.datasource.druid.master.url=jdbc:mysql://127.0.0.1:3306/ry?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai",
-        "gas.h5.mock-mode=true", "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false" })
+        "spring.datasource.druid.slave.enabled=false", "ruoyi.addressEnabled=false" })
 class GasM2AccountingRegressionTest
 {
     @org.springframework.test.context.DynamicPropertySource

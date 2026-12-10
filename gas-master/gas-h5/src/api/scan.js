@@ -20,7 +20,7 @@ function loadSdk() {
   return sdkPromise
 }
 
-/** 微信内调用原生扫一扫；开发/mock 或非微信环境返回 null，页面保留手动输码 */
+/** 微信内调用原生扫一扫；非微信环境返回 null，页面保留手动输码 */
 export async function scanQrCode() {
   try {
     const wx = await loadSdk()
@@ -30,10 +30,6 @@ export async function scanQrCode() {
       ? (window.__GAS_WX_ENTRY_URL || window.location.href.split('#')[0])
       : window.location.href.split('#')[0]
     const res = await jsSdkConfig(url)
-    if (res.data.signature === 'MOCK-MODE') {
-      showToast('Mock 环境请手动输入动态码')
-      return null
-    }
     await new Promise((resolve, reject) => {
       wx.config({ debug: false, ...res.data, jsApiList: ['scanQRCode'] })
       wx.ready(resolve)

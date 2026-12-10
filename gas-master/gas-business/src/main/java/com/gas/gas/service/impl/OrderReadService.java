@@ -24,10 +24,10 @@ public class OrderReadService {
                 String no=optional(input,"orderNo"),phone=optional(input,"memberPhone"),state=optional(input,"status"),gas=optional(input,"gasType");
                 require(no==null || no.matches("[A-Za-z0-9_-]{1,64}"),"订单号格式不合法");
                 require(phone==null || phone.matches("[0-9]{11}"),"请输入完整11位手机号");
-                require(state==null || Set.of("WAIT_CONFIRM","WAIT_PAY","PAID","COMPLETED","CLOSED","REFUNDING","REFUNDED").contains(state),"订单状态不合法");
+                require(state==null || Set.of("WAIT_CONFIRM","WAIT_PAY","PAID","DRILL_READY","DRILL_DONE","COMPLETED","CLOSED","REFUNDING","REFUNDED").contains(state),"订单状态不合法");
                 require(gas==null || Set.of("CNG","LNG").contains(gas),"气种不合法");
                 String basis=optional(input,"timeBasis");if(basis==null)basis="CREATE";
-                require(Set.of("CREATE","PAID","COMPLETED").contains(basis),"日期维度不合法");
+                require(Set.of("CREATE","PAID","DRILL_READY","DRILL_DONE","COMPLETED").contains(basis),"日期维度不合法");
                 LocalDate begin=date(optional(input,"beginDate")),end=date(optional(input,"endDate"));
                 require(begin==null || end==null || !begin.isAfter(end),"开始日期不得晚于结束日期");
                 String pending=optional(input,"pendingOnly");require(pending==null || Set.of("true","false").contains(pending),"待分摊筛选不合法");

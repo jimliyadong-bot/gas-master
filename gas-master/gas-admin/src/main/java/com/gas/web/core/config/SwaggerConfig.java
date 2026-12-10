@@ -1,6 +1,5 @@
 package com.gas.web.core.config;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import com.gas.common.config.GasConfig;
@@ -12,17 +11,13 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 
 /**
- * Swagger2的接口配置
+ * 后台及 H5 业务接口文档
  * 
  * @author ruoyi
  */
 @Configuration
 public class SwaggerConfig
 {
-    /** 系统基础配置 */
-    @Autowired
-    private GasConfig gasConfig;
-    
     /**
      * 自定义的 OpenAPI 对象
      */
@@ -49,17 +44,16 @@ public class SwaggerConfig
     /**
      * 添加摘要信息
      */
-    @SuppressWarnings("static-access")
     public Info getApiInfo()
     {
         return new Info()
             // 设置标题
-            .title("标题：若依管理系统_接口文档")
+            .title(GasConfig.getName())
             // 描述
-            .description("描述：用于管理集团旗下公司的人员信息,具体包括XXX,XXX模块...")
+            .description("加气站管理后台与 H5 接口")
             // 作者信息
-            .contact(new Contact().name(gasConfig.getName()))
+            .contact(new Contact().name(GasConfig.getName()))
             // 版本
-            .version("版本号:" + gasConfig.getVersion());
+            .version(GasConfig.getVersion());
     }
 }

@@ -2,6 +2,8 @@ package com.gas.gas.service.impl;
 
 import java.io.ByteArrayOutputStream;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Arrays;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -153,15 +155,37 @@ public class GasStationServiceImpl implements IGasStationService
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public int deleteStationByIds(Long[] stationIds)
     {
+        if (stationIds == null || stationIds.length == 0) return 0;
+        // REQUIRED 若加入外层 RR 事务，注解不会改变隔离级别；宁可拒绝，也不能读取旧绑定快照。
+        if (!Integer.valueOf(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED)
+                .equals(org.springframework.transaction.support.TransactionSynchronizationManager.getCurrentTransactionIsolationLevel()))
+            throw new ServiceException("删除站点须在READ_COMMITTED事务中执行");
+        if (Arrays.stream(stationIds).anyMatch(id -> id == null || id <= 0)) throw new ServiceException("站点编号无效");
+        stationIds = Arrays.stream(stationIds).distinct().sorted().toArray(Long[]::new);
+        List<GasStation> stations = new ArrayList<>();
         for (Long stationId : stationIds)
         {
-            GasStation station = stationMapper.selectStationById(stationId);
+            GasStation station = stationMapper.selectStationByIdForUpdate(stationId);
             if (StringUtils.isNull(station))
             {
                 continue;
+            }
+            stations.add(station);
+        }
+        // 身份绑定/开班都持有站点锁；RC 非锁定读看到其提交结果，不反向锁会员/绑定。
+        for (GasStation station : stations)
+        {
+            Long stationId = station.getStationId();
+            if (stationMapper.countActiveH5Bindings(stationId) > 0)
+            {
+                throw new ServiceException(String.format("站点[%s]仍有有效H5工作身份，请先解除或调整人员归属", station.getStationName()));
+            }
+            if (stationMapper.countActiveShifts(stationId) > 0)
+            {
+                throw new ServiceException(String.format("站点[%s]仍有未结束班次，请先交班", station.getStationName()));
             }
             if (gunMapper.countGunByStationId(stationId) > 0)
             {
@@ -176,15 +200,15 @@ public class GasStationServiceImpl implements IGasStationService
                 throw new ServiceException(String.format("站点[%s]的部门下存在用户，请先调整人员归属", station.getStationName()));
             }
         }
-        for (Long stationId : stationIds)
+        for (GasStation station : stations)
         {
-            GasStation station = stationMapper.selectStationById(stationId);
-            if (StringUtils.isNotNull(station) && StringUtils.isNotNull(station.getDeptId()))
+            if (StringUtils.isNotNull(station.getDeptId()))
             {
                 deptMapper.deleteDeptById(station.getDeptId());
             }
         }
-        return stationMapper.deleteStationByIds(stationIds);
+        if (stations.isEmpty()) return 0;
+        return stationMapper.deleteStationByIds(stations.stream().map(GasStation::getStationId).toArray(Long[]::new));
     }
 
     @Override

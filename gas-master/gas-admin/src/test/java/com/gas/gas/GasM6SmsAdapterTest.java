@@ -22,26 +22,13 @@ class GasM6SmsAdapterTest {
         var p = new SmsProperties();p.setMode("ALIYUN");p.setAccessKeyId("owned-only-id");p.setAccessKeySecret("owned-only-secret");p.setSignName("自有测试签名");p.setVerifyTemplateCode("SMS_OWNED");return p;
     }
     private SmsSendResult send(AliyunVerificationSmsSender.Transport t) { return new AliyunVerificationSmsSender(configured(), t).sendDetailed("13900000001","H5_BIND_PHONE","{\"code\":\"654321\"}","VERIFY_CODE"); }
-    @Test void defaultRealEnvironmentIsDisabledNotMock() {
-        var sender=new SmsSenderConfiguration().smsSender(new SmsProperties(),new MockEnvironment());
+    @Test void defaultChannelIsDisabled() {
+        var sender=new SmsSenderConfiguration().smsSender(new SmsProperties());
         assertEquals(SmsSendResult.Outcome.DISABLED,sender.sendDetailed("13900000001","H5_BIND_PHONE","{}","VERIFY_CODE").outcome());assertFalse(sender.remindersEnabled());
     }
-    @Test void automaticMockRequiresH5MockAndReportsNoExternalSend() {
-        var sender=new SmsSenderConfiguration().smsSender(new SmsProperties(),new MockEnvironment().withProperty("gas.h5.mock-mode","true"));
-        var result=sender.sendDetailed("13900000001","H5_BIND_PHONE","{\"code\":\"123456\"}","VERIFY_CODE");
-        assertEquals(SmsSendResult.Outcome.MOCK,result.outcome());assertEquals("MOCK",result.auditStatus());assertTrue(sender.remindersEnabled());assertFalse(result.toString().contains("123456"));
-    }
-    @Test void realSmsAndMockH5CannotMix() {
-        assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(configured(),new MockEnvironment().withProperty("gas.h5.mock-mode","true")));
-        var p=new SmsProperties();p.setMode("MOCK");assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(p,new MockEnvironment()));
-    }
-    @Test void productionProfileCannotMockEvenWhenSmsDisabled() {
-        var env=new MockEnvironment().withProperty("gas.h5.mock-mode","true");env.setActiveProfiles("ops","production");var p=new SmsProperties();p.setMode("DISABLED");
-        assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(p,env));
-    }
     @Test void badModeAndMissingParametersNeverFallBackOrDiscloseValues() {
-        var p=configured();p.setMode("do-not-disclose-this");var e=assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(p,new MockEnvironment()));assertFalse(e.getMessage().contains("do-not-disclose"));
-        p.setMode("ALIYUN");p.setAccessKeySecret("<SECRET_NOT_FILLED>");e=assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(p,new MockEnvironment()));assertFalse(e.getMessage().contains("SECRET_NOT_FILLED"));assertNull(e.getCause());
+        var p=configured();p.setMode("do-not-disclose-this");var e=assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(p));assertFalse(e.getMessage().contains("do-not-disclose"));
+        p.setMode("ALIYUN");p.setAccessKeySecret("<SECRET_NOT_FILLED>");e=assertThrows(IllegalStateException.class,()->new SmsSenderConfiguration().smsSender(p));assertFalse(e.getMessage().contains("SECRET_NOT_FILLED"));assertNull(e.getCause());
     }
     @Test void approvedTemplateAndSignRequiredBeforeClientCreation() {
         var p=configured();p.setVerifyTemplateCode("H5_BIND_PHONE");assertThrows(IllegalStateException.class,p::validateAliyun);
@@ -49,9 +36,7 @@ class GasM6SmsAdapterTest {
         p=configured();p.setAccessKeyId("");assertThrows(IllegalStateException.class,p::validateAliyun);
     }
     @Test void springWiresExactlyOneSenderAndBindsExternalSettings() {
-        new ApplicationContextRunner().withUserConfiguration(SmsSenderConfiguration.class).withPropertyValues("gas.h5.mock-mode=true")
-            .run(c->{assertNull(c.getStartupFailure());assertEquals(1,c.getBeansOfType(ISmsSender.class).size());assertInstanceOf(LoggingSmsSender.class,c.getBean(ISmsSender.class));});
-        new ApplicationContextRunner().withUserConfiguration(SmsSenderConfiguration.class).withPropertyValues("gas.h5.mock-mode=false","gas.sms.mode=ALIYUN","gas.sms.access-key-id=owned-only-id","gas.sms.access-key-secret=owned-only-secret","gas.sms.sign-name=owned-sign","gas.sms.verify-template-code=SMS_OWNED")
+        new ApplicationContextRunner().withUserConfiguration(SmsSenderConfiguration.class).withPropertyValues("gas.sms.mode=ALIYUN","gas.sms.access-key-id=owned-only-id","gas.sms.access-key-secret=owned-only-secret","gas.sms.sign-name=owned-sign","gas.sms.verify-template-code=SMS_OWNED")
             .run(c->{assertNull(c.getStartupFailure());assertEquals(1,c.getBeansOfType(ISmsSender.class).size());assertInstanceOf(AliyunVerificationSmsSender.class,c.getBean(ISmsSender.class));assertFalse(c.getBean(ISmsSender.class).remindersEnabled());});
     }
     @Test void acceptedRequestUsesRealCodeAndApprovedTemplateOnly() {

@@ -115,6 +115,7 @@ try {
       await staff.getByText('核销完成，实际量 12 m³ 已记账', { exact: true }).waitFor()
       await staff.screenshot({ path: join(f.output, 'staff-completed.png'), fullPage: true })
     } else {
+    await page.locator('.refund-panel > summary').click()
     await page.getByPlaceholder('请输入退款原因').fill('本地H5真实页面全额退款')
     await page.locator('.refund-submit').click()
     await page.getByRole('button', { name: '确认', exact: true }).click()
